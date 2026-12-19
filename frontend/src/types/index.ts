@@ -15,8 +15,10 @@ export interface ConfigReadinessResponse {
   storage_mode: StorageMode;
   local_storage_dir_ready: boolean;
   s3_bucket_configured: boolean;
+  transcribe_ready: boolean;
   bedrock_model_configured: boolean;
   transcribe_language_code: string;
+  transcribe_language_options: string[];
   identify_language: boolean;
 }
 
@@ -73,24 +75,66 @@ export interface MediaDownloadUrlResponse {
   file_type: string;
 }
 
+export type NoteTypeCategory = "ingredient" | "tip" | "correction" | "observation" | "general";
+
+export type TranscriptionSourceType = "original_media" | "audio_note";
+export type TranscriptionJobStatus = "queued" | "in_progress" | "completed" | "failed";
+
+export interface TranscriptionJob {
+  id: string;
+  session_id: string;
+  media_asset_id: string;
+  job_name: string;
+  source_type: TranscriptionSourceType;
+  status: TranscriptionJobStatus;
+  language_code: string | null;
+  identify_language: boolean;
+  detected_language: string | null;
+  transcript_s3_key: string | null;
+  full_text: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
 export interface UserNote {
   id: string;
   session_id: string;
+  media_asset_id: string | null;
+  transcription_job_id: string | null;
   input_type: "text" | "audio";
+  note_type: string | null;
+  source: string;
   content: string | null;
   original_audio_s3_key: string | null;
   created_at: string;
+  updated_at: string | null;
 }
 
 export interface TranscriptSegment {
   id: string;
   session_id: string;
+  media_asset_id: string | null;
+  transcription_job_id: string | null;
   start_time: number;
   end_time: number;
   text: string;
   confidence: number | null;
   speaker: string | null;
+  language: string | null;
   source: string;
+  created_at: string | null;
+}
+
+export interface SessionSourcesResponse {
+  session_id: string;
+  original_transcripts: TranscriptSegment[];
+  audio_note_transcripts: TranscriptSegment[];
+  audio_notes: UserNote[];
+  typed_notes: UserNote[];
+  visual_observations: VisualObservation[];
+  transcription_jobs: TranscriptionJob[];
 }
 
 export interface VisualObservation {

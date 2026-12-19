@@ -88,9 +88,12 @@ def delete_session(db: ORMSession, session: Session) -> None:
 
 def create_note(db: ORMSession, session_id: str, payload: UserNoteCreate) -> UserNote:
     try:
+        note_source = "user_audio_note" if payload.input_type == "audio" else "user_typed"
         note = UserNote(
             session_id=session_id,
             input_type=payload.input_type,
+            note_type=payload.note_type or ("observation" if payload.input_type == "audio" else "general"),
+            source=note_source,
             content=payload.content,
             original_audio_s3_key=payload.original_audio_s3_key,
         )

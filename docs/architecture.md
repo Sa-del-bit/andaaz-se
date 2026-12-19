@@ -47,6 +47,29 @@ Playback uses `GET /api/media/{media_id}/download-url`, returning a short-lived 
 
 ---
 
+### Transcription & Source Provenance (Phase 3)
+
+```text
+Uploaded S3 Media (original_media OR audio_note)
+  1. POST /api/sessions/{id}/media/{media_id}/transcribe
+       → rejects local-only assets (400) & missing AWS creds/bucket (503)
+       → prevents duplicate active/completed jobs (409 unless force_restart=true)
+       → calls real boto3 start_transcription_job with unique job name
+       → stores output JSON in private S3 bucket under TRANSCRIBE_OUTPUT_PREFIX
+  2. POST /api/transcriptions/{job_id}/refresh
+       → polls real get_transcription_job
+       → on COMPLETED: reads private S3 JSON, parses verbatim timestamped segments
+       → stores segments under job.source_type ('original_media' | 'audio_note')
+       → if source_type == 'audio_note': updates linked UserNote.content only
+  3. GET /api/sessions/{id}/sources
+       → returns original_transcripts, audio_note_transcripts, audio_notes,
+         typed_notes, visual_observations, and transcription_jobs separately
+```
+
+Disagreements across sources are intentionally preserved side-by-side so later recipe-generation and clarification phases surface them instead of silently choosing one value.
+
+---
+
 ## 2. End-to-End Processing Pipeline
 
 1. **Ingest**: User records or uploads a cooking video/audio file. FastAPI streams it to **Amazon S3** and records a `MediaAsset` row.

@@ -39,6 +39,18 @@ class Settings(BaseSettings):
     # Amazon Transcribe
     transcribe_language_code: str = "en-IN"
     transcribe_identify_language: bool = False
+    transcribe_language_options: str = "en-IN,hi-IN,en-US"
+    transcribe_show_speaker_labels: bool = True
+    transcribe_max_speakers: int = 4
+    transcribe_output_prefix: str = "andaaz-se/transcripts"
+
+    @property
+    def transcribe_language_option_list(self) -> list[str]:
+        return [
+            code.strip()
+            for code in self.transcribe_language_options.split(",")
+            if code.strip()
+        ]
 
     # Amazon Bedrock
     bedrock_model_id: str | None = None

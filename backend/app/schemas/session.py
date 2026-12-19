@@ -81,12 +81,16 @@ class TranscriptSegmentResponse(BaseModel):
 
     id: UUID
     session_id: UUID
+    media_asset_id: UUID | None = None
+    transcription_job_id: UUID | None = None
     start_time: float
     end_time: float
     text: str
     confidence: float | None
     speaker: str | None
+    language: str | None = None
     source: str
+    created_at: datetime | None = None
 
 
 class VideoFrameResponse(BaseModel):
@@ -114,6 +118,7 @@ class VisualObservationResponse(BaseModel):
 
 class UserNoteCreate(BaseModel):
     input_type: NoteInputType
+    note_type: str | None = Field(default=None, max_length=50)
     content: str | None = None
     original_audio_s3_key: str | None = Field(default=None, max_length=512)
 
@@ -149,10 +154,15 @@ class UserNoteResponse(BaseModel):
 
     id: UUID
     session_id: UUID
+    media_asset_id: UUID | None = None
+    transcription_job_id: UUID | None = None
     input_type: str
+    note_type: str | None = None
+    source: str = "user_typed"
     content: str | None
     original_audio_s3_key: str | None
     created_at: datetime
+    updated_at: datetime | None = None
 
 
 class ClarificationItemResponse(BaseModel):

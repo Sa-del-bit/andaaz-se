@@ -6,6 +6,12 @@ import type {
   MediaDownloadUrlResponse,
   MediaUploadInitiateResponse,
   MediaUploadTarget,
+  NoteTypeCategory,
+  SessionSourcesResponse,
+  TranscriptSegment,
+  TranscriptionJob,
+  TranscriptionSourceType,
+  UserNote,
 } from "../types";
 import { inferMimeType, resolveBackendUrl } from "../utils/media";
 
@@ -165,4 +171,75 @@ export const api = {
     onProgress?.(100, "verifying");
     return api.completeMediaUpload(sessionId, initiated.media_asset.id, file.size);
   },
+
+  // --- Phase 3: Transcriptions & Source-Aware Notes ---
+
+  startTranscription: (
+    sessionId: string,
+    mediaId: string,
+    payload: {
+      language_code?: string;
+      identify_language?: boolean;
+      source_type?: TranscriptionSourceType;
+      force_restart?: boolean;
+    }
+  ) =>
+    requestJson<TranscriptionJob>(`/sessions/${sessionId}/media/${mediaId}/transcribe`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listTranscriptions: (sessionId: string, sourceType?: TranscriptionSourceType) => {
+    const qs = sourceType ? `?source_type=${encodeURIComponent(sourceType)}` : "";
+    return requestJson<TranscriptionJob[]>(`/sessions/${sessionId}/transcriptions${qs}`);
+  },
+
+  refreshTranscriptionJob: (jobId: string) =>
+    requestJson<TranscriptionJob>(`/transcriptions/${jobId}/refresh`, {
+      method: "POST",
+    }),
+
+  listTranscriptSegments: (sessionId: string, source?: string) => {
+    const qs = source ? `?source=${encodeURIComponent(source)}` : "";
+    return requestJson<TranscriptSegment[]>(`/sessions/${sessionId}/transcripts${qs}`);
+  },
+
+  getSessionSources: (sessionId: string) =>
+    requestJson<SessionSourcesResponse>(`/sessions/${sessionId}/sources`),
+
+  listNotes: (sessionId: string) =>
+    requestJson<UserNote[]>(`/sessions/${sessionId}/notes`),
+
+  createTypedNote: (
+    sessionId: string,
+    payload: { content: string; note_type: NoteTypeCategory }
+  ) =>
+    requestJson<UserNote>(`/sessions/${sessionId}/notes`, {
+      method: "POST",
+      body: JSON.stringify({
+        input_type: "text",
+        content: payload.content,
+        note_type: payload.note_type,
+      }),
+    }),
+
+  createAudioNote: (
+    sessionId: string,
+    payload: {
+      media_asset_id: string;
+      note_type?: NoteTypeCategory;
+      start_transcription?: boolean;
+      language_code?: string;
+      identify_language?: boolean;
+    }
+  ) =>
+    requestJson<UserNote>(`/sessions/${sessionId}/notes/audio`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  deleteNote: (sessionId: string, noteId: string) =>
+    requestJson<void>(`/sessions/${sessionId}/notes/${noteId}`, {
+      method: "DELETE",
+    }),
 };

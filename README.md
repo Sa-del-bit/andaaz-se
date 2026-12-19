@@ -185,6 +185,55 @@ Andaaz Se supports uploading existing audio/video files (`MP3`, `WAV`, `M4A`, `M
 
 ---
 
+## Phase 3: Amazon Transcribe, Audio Notes & Source Provenance
+
+Andaaz Se preserves every piece of cooking knowledge with clear source provenance—never merging original recordings and user notes into one indistinguishable transcript.
+
+### Source Categories (Strictly Separated)
+
+- **`original_media` / `transcribe`**: Verbatim timestamped segments from the original family cooking audio/video via Amazon Transcribe.
+- **`user_audio_note` (`audio_note`)**: Follow-up voice notes recorded via the browser `MediaRecorder`, stored separately with original audio preserved and separately transcribed.
+- **`user_typed`**: Typed clarifications, tips, ingredient details, or corrections with category tags (`ingredient`, `tip`, `correction`, `observation`, `general`).
+- **`visual_observations`**: Reserved for Phase 4 Gesture-to-Measurement and Cooking Readiness cues.
+
+When two sources disagree (e.g., original transcript says *"two spoons of ghee"* while a user note says *"three spoons"*), **both are preserved separately** via `GET /api/sessions/{session_id}/sources` for later clarification.
+
+### Amazon Transcribe Configuration & IAM Permissions
+
+1. Run with `STORAGE_MODE=s3` and a private `S3_BUCKET_NAME`.
+2. Configure backend env vars in `backend/.env`:
+   ```env
+   TRANSCRIBE_LANGUAGE_CODE=en-IN
+   TRANSCRIBE_IDENTIFY_LANGUAGE=false
+   TRANSCRIBE_LANGUAGE_OPTIONS=en-IN,hi-IN,en-US
+   TRANSCRIBE_SHOW_SPEAKER_LABELS=true
+   TRANSCRIBE_MAX_SPEAKERS=4
+   TRANSCRIBE_OUTPUT_PREFIX=andaaz-se/transcripts
+   ```
+3. Required least-privilege IAM permissions for Transcribe + private output bucket:
+   - `transcribe:StartTranscriptionJob`
+   - `transcribe:GetTranscriptionJob`
+   - `s3:GetObject` (read uploaded media & completed transcript JSON)
+   - `s3:PutObject` (allow Transcribe output to be saved under `TRANSCRIBE_OUTPUT_PREFIX`)
+
+> **Local Development Mode:** Amazon Transcribe requires media stored in S3. In `STORAGE_MODE=local`, the app **never fabricates fake transcripts**—it displays an explicit notice explaining that AWS Transcribe is unavailable while still allowing typed notes, recorded audio notes, and local audio playback.
+
+### Phase 3 API Endpoints
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| `POST` | `/api/sessions/{session_id}/media/{media_id}/transcribe` | Start async AWS Transcribe job (prevents duplicates with `409`) |
+| `GET` | `/api/sessions/{session_id}/transcriptions` | List transcription jobs for a session |
+| `GET` | `/api/transcriptions/{job_id}` | Retrieve job status metadata without starting a new job |
+| `POST` | `/api/transcriptions/{job_id}/refresh` | Poll AWS Transcribe and persist verbatim segments when completed |
+| `GET` | `/api/sessions/{session_id}/transcripts` | List ordered timestamped segments (filterable by `source`, `media_asset_id`, `transcription_job_id`) |
+| `GET` | `/api/sessions/{session_id}/sources` | Source-aware view keeping all provenance categories separated |
+| `POST` | `/api/sessions/{session_id}/notes/audio` | Create a user audio note linked to an uploaded `MediaAsset` (optional auto-transcribe) |
+| `GET` | `/api/sessions/{session_id}/notes/{note_id}` | Retrieve a single user note |
+| `DELETE` | `/api/sessions/{session_id}/notes/{note_id}` | Delete a user note without affecting original transcripts |
+
+---
+
 ## Development Plan
 
 | Phase | Scope | Status |
@@ -192,6 +241,7 @@ Andaaz Se supports uploading existing audio/video files (`MP3`, `WAV`, `M4A`, `M
 | 0. Foundation | Repo structure, FastAPI & React skeletons, env templates, DB setup, architecture docs | **Complete** |
 | 1. Data Model & Sessions | SQLAlchemy models, Alembic migrations, session CRUD APIs | **Complete** |
 | 2. Media Upload & S3 | Storage abstraction (local dev + real `boto3` S3 presigned URLs), upload & MediaRecorder UI, tests | **Complete** |
+| 3. Transcribe & Audio Notes | Async Amazon Transcribe jobs, verbatim timestamped segments, audio/typed notes, source provenance | **Complete** |
 | 3. Transcribe & Audio Notes | Amazon Transcribe integration for primary video/audio and supplementary audio notes, timestamped transcript UI | Planned |
 | 4. Visual Analysis Pipeline | Key-frame extraction, Gesture-to-Measurement Estimator, Cooking Readiness Detector via Amazon Bedrock | Planned |
 | 5. Strands Agents Orchestration | Multi-step Strands recipe agent combining transcript, visual cues, text & audio notes; confidence & gap validation | Planned |

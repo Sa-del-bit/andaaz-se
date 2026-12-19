@@ -26,6 +26,11 @@ def config_readiness() -> ConfigReadinessResponse:
     settings = get_settings()
     has_explicit_creds = bool(settings.aws_access_key_id and settings.aws_secret_access_key)
     has_profile = bool(settings.aws_profile)
+    transcribe_ready = bool(
+        settings.storage_mode == "s3"
+        and settings.s3_bucket_name
+        and (has_explicit_creds or has_profile)
+    )
 
     return ConfigReadinessResponse(
         aws_region=settings.aws_region,
@@ -35,7 +40,9 @@ def config_readiness() -> ConfigReadinessResponse:
         storage_mode=settings.storage_mode,
         local_storage_dir_ready=Path(settings.local_storage_dir).exists(),
         s3_bucket_configured=bool(settings.s3_bucket_name),
+        transcribe_ready=transcribe_ready,
         bedrock_model_configured=bool(settings.bedrock_model_id),
         transcribe_language_code=settings.transcribe_language_code,
+        transcribe_language_options=settings.transcribe_language_option_list,
         identify_language=settings.transcribe_identify_language,
     )

@@ -1,25 +1,33 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
   ChefHat,
   CheckCircle2,
   Cloud,
+  FileText,
   HardDrive,
+  MessageSquarePlus,
   Mic,
   UploadCloud,
 } from "lucide-react";
 import { MediaAssetList } from "./components/MediaAssetList";
 import { MediaRecorderPanel } from "./components/MediaRecorderPanel";
 import { MediaUploadZone } from "./components/MediaUploadZone";
+import { NotesPanel } from "./components/NotesPanel";
 import { SessionSelector } from "./components/SessionSelector";
+import { SourceProvenanceSummary } from "./components/SourceProvenanceSummary";
+import { TranscriptPanel } from "./components/TranscriptPanel";
 import { api } from "./services/api";
 import type {
   ConfigReadinessResponse,
   CookingSession,
   HealthResponse,
   MediaAsset,
+  SessionSourcesResponse,
   StorageMode,
 } from "./types";
+
+type WorkspaceTab = "capture" | "transcript" | "notes";
 
 export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -32,7 +40,9 @@ export default function App() {
 
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
+  const [sources, setSources] = useState<SessionSourcesResponse | null>(null);
 
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("capture");
   const [captureTab, setCaptureTab] = useState<"upload" | "record">("upload");
 
   const storageMode: StorageMode = config?.storage_mode === "s3" ? "s3" : "local";
@@ -53,13 +63,17 @@ export default function App() {
     }
   }, []);
 
-  const loadMedia = useCallback(async (sessionId: string) => {
+  const loadSessionData = useCallback(async (sessionId: string) => {
     setMediaLoading(true);
     try {
-      const items = await api.listSessionMedia(sessionId);
+      const [items, sourceData] = await Promise.all([
+        api.listSessionMedia(sessionId),
+        api.getSessionSources(sessionId),
+      ]);
       setMediaAssets(items);
+      setSources(sourceData);
     } catch (err) {
-      setBackendError(err instanceof Error ? err.message : "Failed to load session media.");
+      setBackendError(err instanceof Error ? err.message : "Failed to load session data.");
     } finally {
       setMediaLoading(false);
     }
@@ -96,10 +110,19 @@ export default function App() {
   useEffect(() => {
     if (!activeSessionId) {
       setMediaAssets([]);
+      setSources(null);
       return;
     }
-    void loadMedia(activeSessionId);
-  }, [activeSessionId, loadMedia]);
+    void loadSessionData(activeSessionId);
+  }, [activeSessionId, loadSessionData]);
+
+  const audioNoteMediaIds = useMemo(() => {
+    const ids = new Set<string>();
+    sources?.audio_notes.forEach((n) => {
+      if (n.media_asset_id) ids.add(n.media_asset_id);
+    });
+    return ids;
+  }, [sources]);
 
   async function handleCreateSession(title: string) {
     const created = await api.createSession(title);
@@ -109,18 +132,30 @@ export default function App() {
 
   function handleMediaUploaded(asset: MediaAsset) {
     setMediaAssets((prev) => [asset, ...prev.filter((item) => item.id !== asset.id)]);
+    if (activeSessionId) {
+      void loadSessionData(activeSessionId);
+    }
   }
 
   function handleMediaDeleted(mediaId: string) {
     setMediaAssets((prev) => prev.filter((item) => item.id !== mediaId));
+    if (activeSessionId) {
+      void loadSessionData(activeSessionId);
+    }
   }
+
+  const refreshActiveSession = useCallback(async () => {
+    if (activeSessionId) {
+      await loadSessionData(activeSessionId);
+    }
+  }, [activeSessionId, loadSessionData]);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
 
   return (
     <div className="min-h-screen bg-stone-50 text-stone-900">
       <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-6 py-4">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-6 py-4">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-600 text-white">
               <ChefHat className="h-5 w-5" />
@@ -149,13 +184,13 @@ export default function App() {
               </span>
             )}
             <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
-              Phase 2: Media Capture
+              Phase 3: Transcribe &amp; Notes
             </span>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-5xl space-y-6 px-6 py-8">
+      <main className="mx-auto max-w-6xl space-y-6 px-6 py-8">
         {backendError && (
           <div
             role="alert"
@@ -190,9 +225,11 @@ export default function App() {
               </strong>
             </span>
             <span>
-              Mode:{" "}
+              Transcribe:{" "}
               <strong className="text-stone-800">
-                {storageMode === "s3" ? "Amazon S3 (presigned PUT/GET)" : "Local Dev Storage"}
+                {config.transcribe_ready
+                  ? `Ready (${config.transcribe_language_code})`
+                  : "Unavailable (needs S3 & AWS creds)"}
               </strong>
             </span>
           </section>
@@ -207,97 +244,171 @@ export default function App() {
         />
 
         {activeSession ? (
-          <div className="grid gap-6 lg:grid-cols-12">
-            <section
-              aria-label="Upload or record cooking media"
-              className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-xs lg:col-span-7"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-semibold text-stone-900">
-                    Capture Cooking Media
-                  </h2>
-                  <p className="text-xs text-stone-500">
-                    Adding media to <strong className="text-stone-700">{activeSession.title}</strong>
-                  </p>
-                </div>
+          <>
+            <SourceProvenanceSummary sources={sources} />
 
-                <div
-                  role="tablist"
-                  aria-label="Media input method"
-                  className="inline-flex rounded-xl bg-stone-100 p-1"
+            {/* Workspace section tabs */}
+            <nav
+              aria-label="Session workspace views"
+              className="inline-flex flex-wrap gap-1 rounded-2xl border border-stone-200 bg-white p-1.5 shadow-xs"
+            >
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab("capture")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                  workspaceTab === "capture"
+                    ? "bg-amber-600 text-white"
+                    : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                }`}
+              >
+                <UploadCloud className="h-4 w-4" />
+                Capture Media
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab("transcript")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                  workspaceTab === "transcript"
+                    ? "bg-amber-600 text-white"
+                    : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                }`}
+              >
+                <FileText className="h-4 w-4" />
+                Transcript
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab("notes")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                  workspaceTab === "notes"
+                    ? "bg-amber-600 text-white"
+                    : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                }`}
+              >
+                <MessageSquarePlus className="h-4 w-4" />
+                Notes &amp; Context
+              </button>
+            </nav>
+
+            {workspaceTab === "capture" && (
+              <div className="grid gap-6 lg:grid-cols-12">
+                <section
+                  aria-label="Upload or record cooking media"
+                  className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-xs lg:col-span-7"
                 >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={captureTab === "upload"}
-                    onClick={() => setCaptureTab("upload")}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      captureTab === "upload"
-                        ? "bg-white text-stone-900 shadow-xs"
-                        : "text-stone-600 hover:text-stone-900"
-                    }`}
-                  >
-                    <UploadCloud className="h-3.5 w-3.5" />
-                    Upload File
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={captureTab === "record"}
-                    onClick={() => setCaptureTab("record")}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                      captureTab === "record"
-                        ? "bg-white text-stone-900 shadow-xs"
-                        : "text-stone-600 hover:text-stone-900"
-                    }`}
-                  >
-                    <Mic className="h-3.5 w-3.5" />
-                    Record Now
-                  </button>
-                </div>
-              </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-base font-semibold text-stone-900">
+                        Capture Cooking Media
+                      </h2>
+                      <p className="text-xs text-stone-500">
+                        Adding original media to{" "}
+                        <strong className="text-stone-700">{activeSession.title}</strong>
+                      </p>
+                    </div>
 
-              {captureTab === "upload" ? (
-                <MediaUploadZone
-                  key={activeSession.id}
-                  sessionId={activeSession.id}
-                  storageMode={storageMode}
-                  onUploaded={handleMediaUploaded}
-                />
-              ) : (
-                <MediaRecorderPanel
-                  key={activeSession.id}
-                  sessionId={activeSession.id}
-                  storageMode={storageMode}
-                  onUploaded={handleMediaUploaded}
-                />
-              )}
-            </section>
+                    <div
+                      role="tablist"
+                      aria-label="Media input method"
+                      className="inline-flex rounded-xl bg-stone-100 p-1"
+                    >
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={captureTab === "upload"}
+                        onClick={() => setCaptureTab("upload")}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          captureTab === "upload"
+                            ? "bg-white text-stone-900 shadow-xs"
+                            : "text-stone-600 hover:text-stone-900"
+                        }`}
+                      >
+                        <UploadCloud className="h-3.5 w-3.5" />
+                        Upload File
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={captureTab === "record"}
+                        onClick={() => setCaptureTab("record")}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                          captureTab === "record"
+                            ? "bg-white text-stone-900 shadow-xs"
+                            : "text-stone-600 hover:text-stone-900"
+                        }`}
+                      >
+                        <Mic className="h-3.5 w-3.5" />
+                        Record Now
+                      </button>
+                    </div>
+                  </div>
 
-            <section
-              aria-label="Session media library"
-              className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-xs lg:col-span-5"
-            >
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-stone-900">Session Media</h2>
-                <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600">
-                  {mediaAssets.length} {mediaAssets.length === 1 ? "file" : "files"}
-                </span>
+                  {captureTab === "upload" ? (
+                    <MediaUploadZone
+                      key={activeSession.id}
+                      sessionId={activeSession.id}
+                      storageMode={storageMode}
+                      onUploaded={handleMediaUploaded}
+                    />
+                  ) : (
+                    <MediaRecorderPanel
+                      key={activeSession.id}
+                      sessionId={activeSession.id}
+                      storageMode={storageMode}
+                      onUploaded={handleMediaUploaded}
+                    />
+                  )}
+                </section>
+
+                <section
+                  aria-label="Session media library"
+                  className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-xs lg:col-span-5"
+                >
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-semibold text-stone-900">Session Media</h2>
+                    <span className="rounded-full bg-stone-100 px-2.5 py-0.5 text-xs font-medium text-stone-600">
+                      {mediaAssets.length} {mediaAssets.length === 1 ? "file" : "files"}
+                    </span>
+                  </div>
+                  <MediaAssetList
+                    assets={mediaAssets}
+                    loading={mediaLoading}
+                    onDeleted={handleMediaDeleted}
+                  />
+                </section>
               </div>
-              <MediaAssetList
-                assets={mediaAssets}
-                loading={mediaLoading}
-                onDeleted={handleMediaDeleted}
+            )}
+
+            {workspaceTab === "transcript" && (
+              <TranscriptPanel
+                sessionId={activeSession.id}
+                config={config}
+                mediaAssets={mediaAssets}
+                jobs={sources?.transcription_jobs ?? []}
+                segments={sources?.original_transcripts ?? []}
+                audioNoteMediaIds={audioNoteMediaIds}
+                onUpdated={refreshActiveSession}
               />
-            </section>
-          </div>
+            )}
+
+            {workspaceTab === "notes" && (
+              <NotesPanel
+                sessionId={activeSession.id}
+                config={config}
+                typedNotes={sources?.typed_notes ?? []}
+                audioNotes={sources?.audio_notes ?? []}
+                jobs={sources?.transcription_jobs ?? []}
+                onUpdated={refreshActiveSession}
+              />
+            )}
+          </>
         ) : (
           !sessionsLoading &&
           !backendError && (
             <section className="rounded-2xl border border-dashed border-stone-300 bg-white px-6 py-12 text-center">
               <p className="text-sm font-medium text-stone-700">
-                Create a cooking session above to upload or record your first family recipe.
+                Create a cooking session above to upload, transcribe, and preserve your first family
+                recipe.
               </p>
             </section>
           )
