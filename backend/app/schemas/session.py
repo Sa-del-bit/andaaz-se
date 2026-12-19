@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+SessionStatus = Literal[
+    "created",
+    "uploading",
+    "processing",
+    "awaiting_clarification",
+    "completed",
+    "failed",
+]
+
+NoteInputType = Literal["text", "audio"]
+
+
+class SessionCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    status: SessionStatus = "created"
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("title must not be empty or whitespace")
+        return cleaned
+
+
+class SessionUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    status: SessionStatus | None = None
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("title must not be empty or whitespace")
+        return cleaned
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> SessionUpdate:
+        if self.title is None and self.status is None:
+            raise ValueError("Provide at least one field to update: 'title' or 'status'")
+        return self
+
+
+class SessionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    title: str
+    status: str
+    created_at: datetime
+    updated_at: datetime
+
+
+class MediaAssetResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    file_name: str
+    file_type: str
+    storage_type: str
+    s3_key: str | None
+    file_size: int | None
+    upload_status: str
+    created_at: datetime
+
+
+class TranscriptSegmentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    start_time: float
+    end_time: float
+    text: str
+    confidence: float | None
+    speaker: str | None
+    source: str
+
+
+class VideoFrameResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    timestamp: float
+    s3_key: str | None
+    processing_status: str
+
+
+class VisualObservationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    frame_id: UUID | None
+    observation_type: str
+    description: str
+    confidence: float | None
+    evidence_timestamp: float | None
+    source: str
+
+
+class UserNoteCreate(BaseModel):
+    input_type: NoteInputType
+    content: str | None = None
+    original_audio_s3_key: str | None = Field(default=None, max_length=512)
+
+    @field_validator("content")
+    @classmethod
+    def normalize_content(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+    @field_validator("original_audio_s3_key")
+    @classmethod
+    def normalize_s3_key(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        return cleaned if cleaned else None
+
+    @model_validator(mode="after")
+    def validate_note_payload(self) -> UserNoteCreate:
+        if self.input_type == "text" and not self.content:
+            raise ValueError("content is required for text notes")
+        if self.input_type == "audio" and not (self.original_audio_s3_key or self.content):
+            raise ValueError(
+                "audio notes require 'original_audio_s3_key' or transcribed 'content'"
+            )
+        return self
+
+
+class UserNoteResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    input_type: str
+    content: str | None
+    original_audio_s3_key: str | None
+    created_at: datetime
+
+
+class ClarificationItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    question: str
+    suggested_value: str | None
+    user_response: str | None
+    status: str
+    source: str
+
+
+class RecipeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    session_id: UUID
+    title: str
+    description: str | None
+    ingredients: list[dict[str, Any]]
+    preparation_steps: list[dict[str, Any]]
+    cooking_steps: list[dict[str, Any]]
+    cooking_cues: list[dict[str, Any]]
+    uncertainties: list[dict[str, Any]]
+    created_at: datetime
+    updated_at: datetime
+
+
+class SessionDetailResponse(SessionResponse):
+    media_assets: list[MediaAssetResponse] = Field(default_factory=list)
+    transcript_segments: list[TranscriptSegmentResponse] = Field(default_factory=list)
+    video_frames: list[VideoFrameResponse] = Field(default_factory=list)
+    visual_observations: list[VisualObservationResponse] = Field(default_factory=list)
+    notes: list[UserNoteResponse] = Field(default_factory=list)
+    clarifications: list[ClarificationItemResponse] = Field(default_factory=list)
+    recipes: list[RecipeResponse] = Field(default_factory=list)
