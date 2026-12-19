@@ -14,8 +14,8 @@ alembic>=1.14.0,<2.0.0
 
 # AWS SDK & AI Orchestration
 boto3>=1.35.0,<2.0.0
-strands-agents>=0.1.0
-strands-agents-tools>=0.1.0
+# Core Strands SDK only; strands-agents-tools is omitted because Phase 5 uses custom @tool functions.
+strands-agents>=1.70.0,<2.0.0
 
 # Video Frame Extraction & Image Handling
 opencv-python-headless>=4.10.0

@@ -4,6 +4,7 @@ from app.models.clarification import ClarificationItem
 from app.models.media import MediaAsset
 from app.models.note import UserNote
 from app.models.recipe import Recipe
+from app.models.recipe_synthesis_job import RecipeSynthesisJob
 from app.models.session import Session
 from app.models.transcript import TranscriptSegment
 from app.models.transcription_job import TranscriptionJob
@@ -21,5 +22,6 @@ __all__ = [
     "observation_evidence_frames",
     "UserNote",
     "ClarificationItem",
+    "RecipeSynthesisJob",
     "Recipe",
 ]

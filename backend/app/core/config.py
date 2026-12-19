@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     bedrock_max_tokens: int = 1500
     bedrock_max_retries: int = 2
 
+    # Strands Recipe Synthesis (Phase 5 — reuses BEDROCK_MODEL_ID and AWS_REGION)
+    synthesis_max_tokens: int = 3000
+    synthesis_allow_partial_sources: bool = True
+
     # Media & storage configuration
     # Explicit provider selection: "local" (dev/test) or "s3" (real Amazon S3).
     # Never silently falls back from "s3" to "local".

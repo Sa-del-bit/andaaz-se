@@ -192,11 +192,17 @@ class ClarificationItemResponse(BaseModel):
 
     id: UUID
     session_id: UUID
+    synthesis_job_id: UUID | None = None
+    category: str | None = None
+    field_reference: str | None = None
+    evidence_refs: list[dict[str, Any]] | None = None
     question: str
     suggested_value: str | None
     user_response: str | None
     status: str
     source: str
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
 
 class RecipeResponse(BaseModel):
@@ -204,8 +210,13 @@ class RecipeResponse(BaseModel):
 
     id: UUID
     session_id: UUID
+    synthesis_job_id: UUID | None = None
     title: str
     description: str | None
+    status: str = "draft"
+    version: int = 1
+    model_id: str | None = None
+    source_summary: dict[str, Any] | None = None
     ingredients: list[dict[str, Any]]
     preparation_steps: list[dict[str, Any]]
     cooking_steps: list[dict[str, Any]]

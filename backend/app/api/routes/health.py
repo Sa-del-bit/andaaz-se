@@ -17,6 +17,16 @@ def _is_opencv_available() -> bool:
         return False
 
 
+def _is_strands_available() -> bool:
+    """Safe SDK import check with zero network or AWS calls."""
+    try:
+        from strands import Agent, tool  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 @router.get("/health", response_model=HealthResponse)
 def health_check() -> HealthResponse:
     """Basic liveness endpoint."""
@@ -55,6 +65,7 @@ def config_readiness() -> ConfigReadinessResponse:
         transcribe_ready=transcribe_ready,
         bedrock_model_configured=bool(settings.bedrock_model_id),
         bedrock_ready=bedrock_ready,
+        strands_available=_is_strands_available(),
         opencv_available=_is_opencv_available(),
         transcribe_language_code=settings.transcribe_language_code,
         transcribe_language_options=settings.transcribe_language_option_list,

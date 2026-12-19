@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from app.models.media import MediaAsset
     from app.models.note import UserNote
     from app.models.recipe import Recipe
+    from app.models.recipe_synthesis_job import RecipeSynthesisJob
     from app.models.transcript import TranscriptSegment
     from app.models.transcription_job import TranscriptionJob
     from app.models.video import VideoFrame, VisualObservation
@@ -70,6 +71,11 @@ class Session(Base):
         passive_deletes=True,
     )
     clarifications: Mapped[list[ClarificationItem]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    recipe_synthesis_jobs: Mapped[list[RecipeSynthesisJob]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
         passive_deletes=True,
