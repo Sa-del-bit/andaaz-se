@@ -70,6 +70,16 @@ Disagreements across sources are intentionally preserved side-by-side so later r
 
 ---
 
+### Video Intelligence Pipeline (Phase 4)
+
+- **Execution**: `POST /api/sessions/{id}/media/{media_id}/analyze` persists `VideoAnalysisJob(status="queued")` and dispatches worker-independent `video_coordinator.run_analysis_job(...)` via FastAPI `BackgroundTasks` (returning `202 Accepted`). In-process jobs are not durable across restarts; startup `recover_stale_active_jobs()` transitions stranded active jobs to `failed`.
+- **State machine**: `queued → extracting_frames → analyzing → completed` (or `extracting_frames → completed` for `frames_only`), with any non-terminal state allowed to transition to `failed`. Invalid transitions raise `InvalidJobTransitionError`.
+- **Frame extraction**: Sequential OpenCV `cap.grab()` + selective `cap.retrieve()`, priority-capped at `MAX_FRAMES_PER_VIDEO` (transcript cues first), blur/histogram dedup filtering, resized JPEG (`FRAME_MAX_DIMENSION`), and explicit timestamp provenance (`decoder_reported`, `fps_derived_estimate`, `unavailable`).
+- **FK integrity & deletion ordering**: `VisualObservation.frame_id` is non-nullable (`RESTRICT`), supporting frames use `observation_evidence_frames` (`frame_id` `RESTRICT`), and explicit cleanup order is: observations → frame storage objects → frame rows → job → original media object → media row. Active jobs block `DELETE /api/media/{id}` with `409`; failed storage deletions retain DB rows with `cleanup_status="failed"` for retry.
+- **Bedrock validation**: `boto3` `bedrock-runtime.converse()` with zero hardcoded model default and zero silent fallback. Strict Pydantic schema (`extra="forbid"`, `confidence` ∈ `[0.0, 1.0]` without clamping, `evidence_modality: "visual"`, and job/session ID allow-lists).
+
+---
+
 ## 2. End-to-End Processing Pipeline
 
 1. **Ingest**: User records or uploads a cooking video/audio file. FastAPI streams it to **Amazon S3** and records a `MediaAsset` row.

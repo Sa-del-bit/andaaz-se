@@ -47,6 +47,33 @@ export function formatDuration(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+export function formatFrameTimestamp(
+  timestamp: number | null | undefined,
+  source: string,
+  frameIndex?: number
+): { label: string; isEstimated: boolean; tooltip: string } {
+  if (timestamp === null || timestamp === undefined || source === "unavailable") {
+    return {
+      label: frameIndex !== undefined ? `Frame #${frameIndex} (time unavailable)` : "Time unavailable",
+      isEstimated: true,
+      tooltip: "Neither decoder PTS nor valid FPS metadata was available for this video.",
+    };
+  }
+  if (source === "fps_derived_estimate") {
+    return {
+      label: `~${formatDuration(timestamp)} (est.)`,
+      isEstimated: true,
+      tooltip:
+        "FPS-derived estimate — video timing may drift on variable-frame-rate (VFR) recordings.",
+    };
+  }
+  return {
+    label: formatDuration(timestamp),
+    isEstimated: false,
+    tooltip: "Timestamp reported directly by the video decoder.",
+  };
+}
+
 export function inferMimeType(file: File): string {
   const base = file.type.split(";", 1)[0].trim().toLowerCase();
   if (base && SUPPORTED_BASE_MIMES.has(base)) {

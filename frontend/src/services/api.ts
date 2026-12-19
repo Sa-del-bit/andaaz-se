@@ -1,17 +1,22 @@
 import type {
   ConfigReadinessResponse,
   CookingSession,
+  FrameUrlResponse,
   HealthResponse,
   MediaAsset,
   MediaDownloadUrlResponse,
   MediaUploadInitiateResponse,
   MediaUploadTarget,
   NoteTypeCategory,
+  ObservationEvidenceResponse,
   SessionSourcesResponse,
   TranscriptSegment,
   TranscriptionJob,
   TranscriptionSourceType,
   UserNote,
+  VideoAnalysisJob,
+  VideoFrame,
+  VisualObservation,
 } from "../types";
 import { inferMimeType, resolveBackendUrl } from "../utils/media";
 
@@ -242,4 +247,58 @@ export const api = {
     requestJson<void>(`/sessions/${sessionId}/notes/${noteId}`, {
       method: "DELETE",
     }),
+
+  // --- Phase 4: Video Intelligence ---
+
+  startVideoAnalysis: (
+    sessionId: string,
+    mediaId: string,
+    payload: {
+      mode: "frames_only" | "full_analysis";
+      frame_interval_sec?: number;
+      max_frames?: number;
+      force_restart?: boolean;
+    }
+  ) =>
+    requestJson<VideoAnalysisJob>(`/sessions/${sessionId}/media/${mediaId}/analyze`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  listAnalysisJobs: (sessionId: string) =>
+    requestJson<VideoAnalysisJob[]>(`/sessions/${sessionId}/analysis-jobs`),
+
+  getAnalysisJob: (jobId: string, sessionId?: string) => {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    return requestJson<VideoAnalysisJob>(`/analysis-jobs/${jobId}${qs}`);
+  },
+
+  listSessionFrames: (sessionId: string, analysisJobId?: string) => {
+    const qs = analysisJobId ? `?analysis_job_id=${encodeURIComponent(analysisJobId)}` : "";
+    return requestJson<VideoFrame[]>(`/sessions/${sessionId}/frames${qs}`);
+  },
+
+  getFrameUrl: async (frameId: string, sessionId?: string): Promise<FrameUrlResponse> => {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    const res = await requestJson<FrameUrlResponse>(`/frames/${frameId}/url${qs}`);
+    return {
+      ...res,
+      url: resolveBackendUrl(res.url, API_BASE_URL),
+    };
+  },
+
+  listObservations: (sessionId: string, category?: string) => {
+    const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+    return requestJson<VisualObservation[]>(`/sessions/${sessionId}/observations${qs}`);
+  },
+
+  listGestureEstimates: (sessionId: string) =>
+    requestJson<VisualObservation[]>(`/sessions/${sessionId}/estimates`),
+
+  getObservationEvidence: (observationId: string, sessionId?: string) => {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    return requestJson<ObservationEvidenceResponse>(
+      `/observations/${observationId}/evidence${qs}`
+    );
+  },
 };

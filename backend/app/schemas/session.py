@@ -98,9 +98,23 @@ class VideoFrameResponse(BaseModel):
 
     id: UUID
     session_id: UUID
-    timestamp: float
+    media_asset_id: UUID | None = None
+    analysis_job_id: UUID | None = None
+    frame_index: int = 0
+    timestamp: float | None = None
+    timestamp_source: str = "unavailable"
+    timestamp_is_estimated: bool = True
     s3_key: str | None
+    storage_type: str = "local"
+    width: int | None = None
+    height: int | None = None
+    file_size: int | None = None
+    blur_score: float | None = None
+    selection_reason: str | None = None
     processing_status: str
+    cleanup_status: str = "none"
+    cleanup_error: str | None = None
+    created_at: datetime | None = None
 
 
 class VisualObservationResponse(BaseModel):
@@ -108,12 +122,20 @@ class VisualObservationResponse(BaseModel):
 
     id: UUID
     session_id: UUID
-    frame_id: UUID | None
+    frame_id: UUID
+    media_asset_id: UUID | None = None
+    analysis_job_id: UUID | None = None
+    transcript_segment_id: UUID | None = None
+    category: str | None = None
     observation_type: str
     description: str
     confidence: float | None
     evidence_timestamp: float | None
+    evidence_timestamp_source: str = "unavailable"
+    metadata_json: dict[str, Any] | None = None
+    supporting_frame_ids: list[UUID] = Field(default_factory=list)
     source: str
+    created_at: datetime | None = None
 
 
 class UserNoteCreate(BaseModel):

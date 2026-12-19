@@ -17,6 +17,8 @@ export interface ConfigReadinessResponse {
   s3_bucket_configured: boolean;
   transcribe_ready: boolean;
   bedrock_model_configured: boolean;
+  bedrock_ready: boolean;
+  opencv_available: boolean;
   transcribe_language_code: string;
   transcribe_language_options: string[];
   identify_language: boolean;
@@ -137,15 +139,94 @@ export interface SessionSourcesResponse {
   transcription_jobs: TranscriptionJob[];
 }
 
+export type TimestampSource = "decoder_reported" | "fps_derived_estimate" | "unavailable";
+
+export interface VideoFrame {
+  id: string;
+  session_id: string;
+  media_asset_id: string | null;
+  analysis_job_id: string | null;
+  frame_index: number;
+  timestamp: number | null;
+  timestamp_source: TimestampSource;
+  timestamp_is_estimated: boolean;
+  s3_key: string | null;
+  storage_type: string;
+  width: number | null;
+  height: number | null;
+  file_size: number | null;
+  blur_score: number | null;
+  selection_reason: string | null;
+  processing_status: string;
+  cleanup_status: string;
+  cleanup_error: string | null;
+  created_at: string | null;
+}
+
+export interface VideoAnalysisJob {
+  id: string;
+  session_id: string;
+  media_asset_id: string;
+  status: "queued" | "extracting_frames" | "analyzing" | "completed" | "failed";
+  mode: "frames_only" | "full_analysis";
+  model_id: string | null;
+  frame_interval_sec: number;
+  max_frames: number;
+  frames_extracted: number;
+  observations_created: number;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
+export interface FrameUrlResponse {
+  frame_id: string;
+  storage_type: string;
+  url: string;
+  expires_in: number | null;
+  timestamp: number | null;
+  timestamp_source: TimestampSource;
+  timestamp_is_estimated: boolean;
+}
+
+export interface ObservationMetadata {
+  evidence_modality?: string;
+  is_uncertain?: boolean;
+  observed_utensil?: string | null;
+  observed_action?: string | null;
+  estimation_method?: string;
+  estimated_min?: number | null;
+  estimated_max?: number | null;
+  unit?: string | null;
+  conflicts_with_transcript?: boolean;
+  conflict_note?: string | null;
+}
+
 export interface VisualObservation {
   id: string;
   session_id: string;
-  frame_id: string | null;
+  frame_id: string;
+  media_asset_id: string | null;
+  analysis_job_id: string | null;
+  transcript_segment_id: string | null;
+  category: string | null;
   observation_type: string;
   description: string;
   confidence: number | null;
   evidence_timestamp: number | null;
+  evidence_timestamp_source: TimestampSource;
+  metadata_json: ObservationMetadata | null;
+  supporting_frame_ids: string[];
   source: string;
+  created_at: string | null;
+}
+
+export interface ObservationEvidenceResponse {
+  observation: VisualObservation;
+  primary_frame: VideoFrame | null;
+  supporting_frames: VideoFrame[];
+  linked_transcript_segment: TranscriptSegment | null;
 }
 
 export interface ClarificationItem {

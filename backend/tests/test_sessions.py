@@ -247,11 +247,23 @@ def test_database_relationships_and_read_endpoints(
     assert len(detail["recipes"]) == 1
     assert detail["recipes"][0]["ingredients"][0]["name"] == "carrots"
 
-    # Deleting a VideoFrame sets observation.frame_id to NULL rather than deleting observation
-    db_session.delete(frame)
+    # Deleting a VideoFrame referenced by a VisualObservation is RESTRICTED
+    import pytest
+    from sqlalchemy.exc import IntegrityError
+
+    with pytest.raises(IntegrityError):
+        db_session.delete(frame)
+        db_session.flush()
+    db_session.rollback()
+
+    # Deleting the observation first allows deleting the frame cleanly
+    obs_to_delete = db_session.get(VisualObservation, observation.id)
+    frame_to_delete = db_session.get(VideoFrame, frame.id)
+    assert obs_to_delete is not None and frame_to_delete is not None
+    db_session.delete(obs_to_delete)
+    db_session.flush()
+    db_session.delete(frame_to_delete)
     db_session.commit()
-    db_session.refresh(observation)
-    assert observation.frame_id is None
 
 
 def test_invalid_session_id_returns_422(client: TestClient) -> None:

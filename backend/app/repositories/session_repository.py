@@ -120,11 +120,22 @@ def list_notes(db: ORMSession, session_id: str) -> list[UserNote]:
 
 def list_observations(db: ORMSession, session_id: str) -> list[VisualObservation]:
     try:
+        from app.repositories.video_repository import latest_completed_job_ids_for_session
+
+        latest_job_ids = latest_completed_job_ids_for_session(db, session_id)
         stmt = (
             select(VisualObservation)
             .where(VisualObservation.session_id == session_id)
-            .order_by(VisualObservation.evidence_timestamp.asc().nulls_last())
+            .options(selectinload(VisualObservation.supporting_frames))
         )
+        if latest_job_ids:
+            stmt = stmt.where(
+                VisualObservation.analysis_job_id.is_(None)
+                | VisualObservation.analysis_job_id.in_(latest_job_ids)
+            )
+        else:
+            stmt = stmt.where(VisualObservation.analysis_job_id.is_(None))
+        stmt = stmt.order_by(VisualObservation.evidence_timestamp.asc().nulls_last())
         return list(db.scalars(stmt).all())
     except SQLAlchemyError as exc:
         raise RepositoryError("Failed to list visual observations") from exc

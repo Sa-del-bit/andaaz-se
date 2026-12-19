@@ -65,6 +65,28 @@ class StorageProvider(ABC):
         """Build a canonical, collision-free storage key for a media asset."""
 
     @abstractmethod
+    def build_frame_key(self, session_id: str, job_id: str, frame_index: int) -> str:
+        """Build a canonical, collision-free storage key for an extracted JPEG frame."""
+
+    @abstractmethod
+    def put_bytes(self, storage_key: str, data: bytes, content_type: str) -> int:
+        """Store raw bytes privately at `storage_key` and return byte count written."""
+
+    @abstractmethod
+    def download_to_file(self, storage_key: str, dest_path: Path) -> Path:
+        """Stream an object safely to `dest_path` without buffering the entire file in RAM."""
+
+    @abstractmethod
+    def generate_frame_download_url(
+        self,
+        *,
+        frame_id: str,
+        storage_key: str,
+        content_type: str = "image/jpeg",
+    ) -> tuple[str, int | None]:
+        """Return a private playback/view URL for an extracted frame."""
+
+    @abstractmethod
     def create_upload_target(
         self,
         *,

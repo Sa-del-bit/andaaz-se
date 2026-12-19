@@ -7,15 +7,18 @@ from app.models.recipe import Recipe
 from app.models.session import Session
 from app.models.transcript import TranscriptSegment
 from app.models.transcription_job import TranscriptionJob
-from app.models.video import VideoFrame, VisualObservation
+from app.models.video import VideoFrame, VisualObservation, observation_evidence_frames
+from app.models.video_analysis_job import VideoAnalysisJob
 
 __all__ = [
     "Session",
     "MediaAsset",
     "TranscriptionJob",
     "TranscriptSegment",
+    "VideoAnalysisJob",
     "VideoFrame",
     "VisualObservation",
+    "observation_evidence_frames",
     "UserNote",
     "ClarificationItem",
     "Recipe",

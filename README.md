@@ -234,6 +234,53 @@ When two sources disagree (e.g., original transcript says *"two spoons of ghee"*
 
 ---
 
+## Phase 4: Video Intelligence (Frames, Gesture Estimation & Readiness Detection)
+
+Andaaz Se extracts capped, timestamp-tracked key frames from cooking videos and analyzes them with a configurable Amazon Bedrock multimodal model via the Converse API.
+
+### Two Explicit Analysis Modes
+- **`frames_only`**: Works locally (OpenCV) or with S3 — extracts JPEG frames, filters blur/duplicates, preserves timestamp provenance, and never invents visual observations.
+- **`full_analysis`**: Runs frame extraction + **Gesture-to-Measurement Estimator** + **Cooking Readiness Detector** using `BEDROCK_MODEL_ID` (returns `503` if Bedrock model ID or AWS credentials are missing).
+
+### Timestamp Provenance & Strict Grounding
+- Every frame tracks `timestamp_source` (`decoder_reported` | `fps_derived_estimate` | `unavailable`) and `timestamp_is_estimated`. UI labels estimated timestamps explicitly (`~MM:SS (est.)`).
+- Every `VisualObservation` has a **non-nullable `frame_id` (`RESTRICT` FK)** and database-enforced supporting frame links (`observation_evidence_frames`).
+- Bedrock JSON output is zero-trust validated (`extra="forbid"`, strict `confidence` ∈ `[0.0, 1.0]` with no clamping, `evidence_modality: "visual"`, and job/session ID allow-lists). Taste, smell, and sound stay exclusively in transcripts/notes.
+- Failed `force_restart` runs preserve the previous completed analysis; media deletion is blocked (`409`) while jobs are active and preserves DB rows with `cleanup_status="failed"` for retry if storage deletion fails.
+
+### Additional AWS Config & IAM Permissions
+```env
+BEDROCK_MODEL_ID=your-enabled-converse-multimodal-model-id
+BEDROCK_MAX_TOKENS=1500
+BEDROCK_MAX_RETRIES=2
+FRAME_SAMPLE_INTERVAL_SEC=3
+MAX_FRAMES_PER_VIDEO=24
+FRAME_MAX_DIMENSION=1024
+FRAME_JPEG_QUALITY=82
+FRAME_BLUR_THRESHOLD=60.0
+FRAME_ALIGNMENT_WINDOW_SEC=4.0
+FRAME_BATCH_SIZE=4
+```
+IAM permissions: `bedrock:InvokeModel` (scoped to chosen model/inference profile ARN) plus `s3:GetObject` / `s3:PutObject` / `s3:DeleteObject` for videos and private extracted frames.
+
+> **Background Jobs Caveat:** Phase 4 uses FastAPI `BackgroundTasks` with a worker-independent coordinator (`video_coordinator.py`). In-process jobs do not survive backend restarts; on startup, any stranded active jobs are cleanly transitioned to `failed` so they can be retried.
+
+### Phase 4 API Endpoints
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| `POST` | `/api/sessions/{session_id}/media/{media_id}/analyze` | Queue `frames_only` or `full_analysis` job (`202`; `409` duplicate/active guard) |
+| `GET` | `/api/sessions/{session_id}/analysis-jobs` | List analysis jobs for a session |
+| `GET` | `/api/analysis-jobs/{job_id}` | Check job status, counts, and error details |
+| `GET` | `/api/sessions/{session_id}/frames` | List extracted frames (latest completed job per video by default) |
+| `GET` | `/api/frames/{frame_id}/url` | Private presigned S3 GET URL or local frame stream URL |
+| `GET` | `/api/frames/{frame_id}/local-content` | Stream local extracted JPEG frame (local mode only) |
+| `GET` | `/api/sessions/{session_id}/observations` | List visual observations (supports `?category=` / `?observation_type=`) |
+| `GET` | `/api/sessions/{session_id}/estimates` | List gesture-to-measurement estimates |
+| `GET` | `/api/observations/{observation_id}/evidence` | Observation + primary/supporting frames + aligned transcript segment |
+
+---
+
 ## Development Plan
 
 | Phase | Scope | Status |
@@ -242,6 +289,7 @@ When two sources disagree (e.g., original transcript says *"two spoons of ghee"*
 | 1. Data Model & Sessions | SQLAlchemy models, Alembic migrations, session CRUD APIs | **Complete** |
 | 2. Media Upload & S3 | Storage abstraction (local dev + real `boto3` S3 presigned URLs), upload & MediaRecorder UI, tests | **Complete** |
 | 3. Transcribe & Audio Notes | Async Amazon Transcribe jobs, verbatim timestamped segments, audio/typed notes, source provenance | **Complete** |
+| 4. Video Intelligence | OpenCV frame extraction, timestamp provenance, Bedrock Converse gesture/readiness pipeline, strict validation, tests | **Complete** |
 | 3. Transcribe & Audio Notes | Amazon Transcribe integration for primary video/audio and supplementary audio notes, timestamped transcript UI | Planned |
 | 4. Visual Analysis Pipeline | Key-frame extraction, Gesture-to-Measurement Estimator, Cooking Readiness Detector via Amazon Bedrock | Planned |
 | 5. Strands Agents Orchestration | Multi-step Strands recipe agent combining transcript, visual cues, text & audio notes; confidence & gap validation | Planned |

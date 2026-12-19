@@ -4,6 +4,7 @@ import {
   ChefHat,
   CheckCircle2,
   Cloud,
+  Eye,
   FileText,
   HardDrive,
   MessageSquarePlus,
@@ -17,6 +18,7 @@ import { NotesPanel } from "./components/NotesPanel";
 import { SessionSelector } from "./components/SessionSelector";
 import { SourceProvenanceSummary } from "./components/SourceProvenanceSummary";
 import { TranscriptPanel } from "./components/TranscriptPanel";
+import { VideoAnalysisPanel } from "./components/VideoAnalysisPanel";
 import { api } from "./services/api";
 import type {
   ConfigReadinessResponse,
@@ -27,7 +29,7 @@ import type {
   StorageMode,
 } from "./types";
 
-type WorkspaceTab = "capture" | "transcript" | "notes";
+type WorkspaceTab = "capture" | "transcript" | "notes" | "video";
 
 export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -184,7 +186,7 @@ export default function App() {
               </span>
             )}
             <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
-              Phase 3: Transcribe &amp; Notes
+              Phase 4: Video Intelligence
             </span>
           </div>
         </div>
@@ -287,6 +289,18 @@ export default function App() {
               >
                 <MessageSquarePlus className="h-4 w-4" />
                 Notes &amp; Context
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab("video")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                  workspaceTab === "video"
+                    ? "bg-amber-600 text-white"
+                    : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                }`}
+              >
+                <Eye className="h-4 w-4" />
+                Video Analysis
               </button>
             </nav>
 
@@ -398,6 +412,16 @@ export default function App() {
                 typedNotes={sources?.typed_notes ?? []}
                 audioNotes={sources?.audio_notes ?? []}
                 jobs={sources?.transcription_jobs ?? []}
+                onUpdated={refreshActiveSession}
+              />
+            )}
+
+            {workspaceTab === "video" && (
+              <VideoAnalysisPanel
+                sessionId={activeSession.id}
+                config={config}
+                mediaAssets={mediaAssets}
+                audioNoteMediaIds={audioNoteMediaIds}
                 onUpdated={refreshActiveSession}
               />
             )}

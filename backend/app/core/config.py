@@ -52,8 +52,10 @@ class Settings(BaseSettings):
             if code.strip()
         ]
 
-    # Amazon Bedrock
+    # Amazon Bedrock (explicit model/inference profile ID — never guessed)
     bedrock_model_id: str | None = None
+    bedrock_max_tokens: int = 1500
+    bedrock_max_retries: int = 2
 
     # Media & storage configuration
     # Explicit provider selection: "local" (dev/test) or "s3" (real Amazon S3).
@@ -64,6 +66,11 @@ class Settings(BaseSettings):
     max_upload_size_mb: int = 250
     frame_sample_interval_sec: int = 3
     max_frames_per_video: int = 24
+    frame_max_dimension: int = 1024
+    frame_jpeg_quality: int = 82
+    frame_blur_threshold: float = 60.0
+    frame_alignment_window_sec: float = 4.0
+    frame_batch_size: int = 4
     temp_media_dir: str = "./tmp"
 
     @property

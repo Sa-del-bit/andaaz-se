@@ -8,8 +8,10 @@ from app.api.routes.media import router as media_router
 from app.api.routes.notes import router as notes_router
 from app.api.routes.sessions import router as sessions_router
 from app.api.routes.transcriptions import router as transcriptions_router
+from app.api.routes.video_analysis import router as video_analysis_router
 from app.core.config import get_settings
-from app.core.database import init_db
+from app.core.database import SessionLocal, init_db
+from app.pipeline.video_coordinator import recover_stale_active_jobs
 
 
 @asynccontextmanager
@@ -17,6 +19,7 @@ async def lifespan(_: FastAPI):
     settings = get_settings()
     settings.ensure_local_dirs()
     init_db()
+    recover_stale_active_jobs(SessionLocal)
     yield
 
 
@@ -46,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(media_router, prefix="/api")
     app.include_router(transcriptions_router, prefix="/api")
     app.include_router(notes_router, prefix="/api")
+    app.include_router(video_analysis_router, prefix="/api")
 
     return app
 

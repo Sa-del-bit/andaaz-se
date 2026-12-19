@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import shutil
 from typing import BinaryIO
 
 from app.services.storage_base import (
@@ -30,6 +31,44 @@ class LocalStorageProvider(StorageProvider):
     def build_key(self, session_id: str, media_id: str, file_name: str) -> str:
         safe_name = sanitize_filename(file_name)
         return f"sessions/{session_id}/media/{media_id}_{safe_name}"
+
+    def build_frame_key(self, session_id: str, job_id: str, frame_index: int) -> str:
+        return f"sessions/{session_id}/frames/{job_id}/frame_{frame_index:04d}.jpg"
+
+    def put_bytes(self, storage_key: str, data: bytes, content_type: str) -> int:
+        if not data:
+            raise StorageError("Cannot store empty byte payload.")
+        dest = self.resolve_local_path(storage_key)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        temp_dest = dest.with_suffix(dest.suffix + ".part")
+        try:
+            temp_dest.write_bytes(data)
+            temp_dest.replace(dest)
+            return len(data)
+        except Exception:
+            if temp_dest.exists():
+                temp_dest.unlink(missing_ok=True)
+            raise
+
+    def download_to_file(self, storage_key: str, dest_path: Path) -> Path:
+        src = self.resolve_local_path(storage_key)
+        if not src.is_file():
+            raise ObjectNotFoundError(
+                f"Local media object not found for key '{storage_key}'."
+            )
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, dest_path)
+        return dest_path
+
+    def generate_frame_download_url(
+        self,
+        *,
+        frame_id: str,
+        storage_key: str,
+        content_type: str = "image/jpeg",
+    ) -> tuple[str, int | None]:
+        self.verify_upload(storage_key)
+        return f"{self.api_prefix}/frames/{frame_id}/local-content", None
 
     def resolve_local_path(self, storage_key: str) -> Path:
         if not storage_key or storage_key.startswith(("/", "\\")):

@@ -8,6 +8,15 @@ from app.schemas.health import ConfigReadinessResponse, HealthResponse
 router = APIRouter(tags=["health"])
 
 
+def _is_opencv_available() -> bool:
+    try:
+        import cv2  # noqa: F401
+
+        return True
+    except ImportError:
+        return False
+
+
 @router.get("/health", response_model=HealthResponse)
 def health_check() -> HealthResponse:
     """Basic liveness endpoint."""
@@ -31,6 +40,9 @@ def config_readiness() -> ConfigReadinessResponse:
         and settings.s3_bucket_name
         and (has_explicit_creds or has_profile)
     )
+    bedrock_ready = bool(
+        settings.bedrock_model_id and (has_explicit_creds or has_profile)
+    )
 
     return ConfigReadinessResponse(
         aws_region=settings.aws_region,
@@ -42,6 +54,8 @@ def config_readiness() -> ConfigReadinessResponse:
         s3_bucket_configured=bool(settings.s3_bucket_name),
         transcribe_ready=transcribe_ready,
         bedrock_model_configured=bool(settings.bedrock_model_id),
+        bedrock_ready=bedrock_ready,
+        opencv_available=_is_opencv_available(),
         transcribe_language_code=settings.transcribe_language_code,
         transcribe_language_options=settings.transcribe_language_option_list,
         identify_language=settings.transcribe_identify_language,

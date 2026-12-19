@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from app.models.transcript import TranscriptSegment
     from app.models.transcription_job import TranscriptionJob
     from app.models.video import VideoFrame, VisualObservation
+    from app.models.video_analysis_job import VideoAnalysisJob
 
 
 class Session(Base):
@@ -44,6 +45,11 @@ class Session(Base):
         passive_deletes=True,
     )
     transcription_jobs: Mapped[list[TranscriptionJob]] = relationship(
+        back_populates="session",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    video_analysis_jobs: Mapped[list[VideoAnalysisJob]] = relationship(
         back_populates="session",
         cascade="all, delete-orphan",
         passive_deletes=True,

@@ -9,10 +9,12 @@ from sqlalchemy.orm import Session as ORMSession
 
 from app.core.config import Settings, get_settings
 from app.core.database import generate_uuid, get_db
-from app.models import MediaAsset
+from app.models import MediaAsset, VideoAnalysisJob
 from app.repositories import media_repository as media_repo
 from app.repositories import session_repository as session_repo
+from app.repositories import video_repository as video_repo
 from app.repositories.session_repository import RepositoryError
+from sqlalchemy import select
 from app.schemas.media import (
     MediaAssetMetadata,
     MediaDownloadUrlResponse,
@@ -424,11 +426,48 @@ def delete_media(
     settings: Settings = Depends(get_settings),
 ) -> Response:
     asset = _get_media_or_404(db, media_id)
+
+    # Active-job guard: prevent deleting media while a video analysis job is running
+    try:
+        active_job = video_repo.get_active_job_for_media(db, asset.id)
+    except RepositoryError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(exc),
+        ) from exc
+    if active_job is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Cannot delete media '{asset.id}' while video analysis job "
+                f"'{active_job.id}' is '{active_job.status}'."
+            ),
+        )
+
+    # Explicit ordered cleanup of analysis jobs & frame storage objects first
+    jobs = list(
+        db.scalars(
+            select(VideoAnalysisJob).where(VideoAnalysisJob.media_asset_id == asset.id)
+        ).all()
+    )
+    if jobs:
+        failures = video_repo.cleanup_jobs_and_artifacts(db, jobs=jobs, settings=settings)
+        if failures:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=(
+                    f"Failed to delete {len(failures)} extracted frame object(s) from storage. "
+                    "Database records were preserved so you can retry DELETE to finish cleanup."
+                ),
+            )
+
+    # Delete original media object; preserve DB row on storage failure so cleanup is retryable
     if asset.s3_key:
         try:
             provider = get_storage_provider_by_name(asset.storage_type, settings)
             provider.delete_object(asset.s3_key)
         except StorageError as exc:
+            media_repo.update_media_upload_state(db, asset, upload_status="cleanup_failed")
             raise _translate_storage_error(exc) from exc
 
     try:

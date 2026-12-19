@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import boto3
@@ -93,6 +94,83 @@ class S3StorageProvider(StorageProvider):
         safe_name = sanitize_filename(file_name)
         relative = f"sessions/{session_id}/media/{media_id}_{safe_name}"
         return f"{self.prefix}/{relative}" if self.prefix else relative
+
+    def build_frame_key(self, session_id: str, job_id: str, frame_index: int) -> str:
+        relative = f"sessions/{session_id}/frames/{job_id}/frame_{frame_index:04d}.jpg"
+        return f"{self.prefix}/{relative}" if self.prefix else relative
+
+    def put_bytes(self, storage_key: str, data: bytes, content_type: str) -> int:
+        if not data:
+            raise StorageError("Cannot upload empty byte payload to S3.")
+        try:
+            self._client.put_object(
+                Bucket=self.bucket_name,
+                Key=storage_key,
+                Body=data,
+                ContentType=content_type,
+            )
+            return len(data)
+        except (NoCredentialsError, PartialCredentialsError) as exc:
+            raise StorageConfigurationError(
+                "AWS credentials are missing or invalid; cannot upload object to S3."
+            ) from exc
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in {"403", "AccessDenied"}:
+                raise StorageConfigurationError(
+                    "Access denied uploading object to Amazon S3. Check IAM s3:PutObject."
+                ) from exc
+            raise StorageError(f"Failed to upload object to Amazon S3: {exc}") from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"Amazon S3 upload error: {exc}") from exc
+
+    def download_to_file(self, storage_key: str, dest_path: Path) -> Path:
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._client.download_file(self.bucket_name, storage_key, str(dest_path))
+            return dest_path
+        except ClientError as exc:
+            code = str(exc.response.get("Error", {}).get("Code", ""))
+            if code in {"404", "NoSuchKey", "NotFound"}:
+                raise ObjectNotFoundError(
+                    f"S3 object '{storage_key}' not found in bucket '{self.bucket_name}'."
+                ) from exc
+            if code in {"403", "AccessDenied"}:
+                raise StorageConfigurationError(
+                    "Access denied downloading object from Amazon S3. Check IAM s3:GetObject."
+                ) from exc
+            raise StorageError(f"Failed to download object from Amazon S3: {exc}") from exc
+        except (NoCredentialsError, PartialCredentialsError) as exc:
+            raise StorageConfigurationError(
+                "AWS credentials are missing or invalid; cannot download S3 object."
+            ) from exc
+        except BotoCoreError as exc:
+            raise StorageError(f"Amazon S3 download error: {exc}") from exc
+
+    def generate_frame_download_url(
+        self,
+        *,
+        frame_id: str,
+        storage_key: str,
+        content_type: str = "image/jpeg",
+    ) -> tuple[str, int | None]:
+        try:
+            url = self._client.generate_presigned_url(
+                ClientMethod="get_object",
+                Params={
+                    "Bucket": self.bucket_name,
+                    "Key": storage_key,
+                    "ResponseContentType": content_type,
+                },
+                ExpiresIn=self.presign_expires_sec,
+            )
+            return url, self.presign_expires_sec
+        except (NoCredentialsError, PartialCredentialsError) as exc:
+            raise StorageConfigurationError(
+                "AWS credentials are missing or invalid; cannot generate frame URL."
+            ) from exc
+        except (ClientError, BotoCoreError) as exc:
+            raise StorageError(f"Failed to generate S3 frame URL: {exc}") from exc
 
     def create_upload_target(
         self,
