@@ -28,6 +28,7 @@ frames/
 node_modules/
 frontend/dist/
 frontend/dist-ssr/
+*.tsbuildinfo
 *.local
 npm-debug.log*
 yarn-debug.log*

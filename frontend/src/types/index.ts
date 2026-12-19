@@ -1,5 +1,7 @@
 export type ConfidenceLevel = "high" | "medium" | "low" | "unknown";
 
+export type StorageMode = "local" | "s3";
+
 export interface HealthResponse {
   status: string;
   service: string;
@@ -10,13 +12,13 @@ export interface HealthResponse {
 export interface ConfigReadinessResponse {
   aws_region: string;
   aws_credentials_source: string;
+  storage_mode: StorageMode;
+  local_storage_dir_ready: boolean;
   s3_bucket_configured: boolean;
   bedrock_model_configured: boolean;
   transcribe_language_code: string;
   identify_language: boolean;
 }
-
-// Planned domain types for Phases 1–7
 
 export type SessionStatus =
   | "created"
@@ -30,78 +32,98 @@ export interface CookingSession {
   id: string;
   title: string;
   status: SessionStatus;
-  cuisine?: string;
-  language_code?: string;
   created_at: string;
   updated_at: string;
 }
 
+export type UploadStatus = "pending" | "uploaded" | "failed";
+
 export interface MediaAsset {
   id: string;
   session_id: string;
-  kind: "primary_video" | "primary_audio" | "audio_note";
-  mime_type: string;
-  duration_sec?: number;
+  file_name: string;
+  file_type: string;
+  storage_type: string;
+  s3_key: string | null;
+  file_size: number | null;
+  upload_status: UploadStatus;
+  created_at: string;
+}
+
+export interface MediaUploadTarget {
+  upload_url: string;
+  method: string;
+  headers: Record<string, string>;
+  expires_in: number | null;
+  storage_key: string;
+  storage_type: StorageMode;
+}
+
+export interface MediaUploadInitiateResponse {
+  media_asset: MediaAsset;
+  upload: MediaUploadTarget;
+}
+
+export interface MediaDownloadUrlResponse {
+  media_id: string;
+  storage_type: string;
+  url: string;
+  expires_in: number | null;
+  file_name: string;
+  file_type: string;
+}
+
+export interface UserNote {
+  id: string;
+  session_id: string;
+  input_type: "text" | "audio";
+  content: string | null;
+  original_audio_s3_key: string | null;
   created_at: string;
 }
 
 export interface TranscriptSegment {
   id: string;
-  media_asset_id: string;
-  start_sec: number;
-  end_sec: number;
+  session_id: string;
+  start_time: number;
+  end_time: number;
   text: string;
-  speaker_label?: string;
+  confidence: number | null;
+  speaker: string | null;
+  source: string;
 }
 
 export interface VisualObservation {
   id: string;
   session_id: string;
-  category: "gesture_measurement" | "readiness_cue";
-  label: string;
-  estimate?: string;
-  confidence: ConfidenceLevel;
-  timestamp_sec: number;
-  raw_evidence?: string;
+  frame_id: string | null;
+  observation_type: string;
+  description: string;
+  confidence: number | null;
+  evidence_timestamp: number | null;
+  source: string;
 }
 
 export interface ClarificationItem {
   id: string;
   session_id: string;
-  field_reference: string;
   question: string;
-  reason: string;
-  timestamp_sec?: number;
-  status: "pending" | "confirmed" | "kept_approx";
-  user_answer?: string;
-}
-
-export interface RecipeIngredient {
-  name: string;
-  quantity?: string;
-  unit?: string;
-  approximate_note?: string;
-  confidence: ConfidenceLevel;
-  source: "transcript" | "visual" | "note" | "user_confirmed";
-  timestamp_sec?: number;
-}
-
-export interface RecipeStep {
-  step_number: number;
-  instruction: string;
-  timestamp_sec?: number;
-  cooking_cues: string[];
-  estimated_duration?: string;
+  suggested_value: string | null;
+  user_response: string | null;
+  status: string;
+  source: string;
 }
 
 export interface Recipe {
   id: string;
   session_id: string;
   title: string;
-  summary: string;
-  servings?: string;
-  ingredients: RecipeIngredient[];
-  steps: RecipeStep[];
+  description: string | null;
+  ingredients: Array<Record<string, unknown>>;
+  preparation_steps: Array<Record<string, unknown>>;
+  cooking_steps: Array<Record<string, unknown>>;
+  cooking_cues: Array<Record<string, unknown>>;
+  uncertainties: Array<Record<string, unknown>>;
   created_at: string;
   updated_at: string;
 }

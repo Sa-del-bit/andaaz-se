@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from fastapi import APIRouter
 
 from app.core.config import get_settings
@@ -30,6 +32,8 @@ def config_readiness() -> ConfigReadinessResponse:
         aws_credentials_source=(
             "env" if has_explicit_creds else "profile" if has_profile else "default_chain_or_unset"
         ),
+        storage_mode=settings.storage_mode,
+        local_storage_dir_ready=Path(settings.local_storage_dir).exists(),
         s3_bucket_configured=bool(settings.s3_bucket_name),
         bedrock_model_configured=bool(settings.bedrock_model_id),
         transcribe_language_code=settings.transcribe_language_code,

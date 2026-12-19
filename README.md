@@ -127,13 +127,71 @@ Open the Vite dev server URL shown in the terminal (default `http://localhost:51
 
 ---
 
+## Phase 2: Media Upload, Browser Recording & Storage
+
+Andaaz Se supports uploading existing audio/video files (`MP3`, `WAV`, `M4A`, `MP4`, `WebM`) and recording audio or video+audio directly in the browser using the `MediaRecorder` API.
+
+### Storage Modes (Explicit — No Silent Fallback)
+
+1. **Local Development Mode (`STORAGE_MODE=local`, default)**
+   - Works without AWS credentials for local development and testing.
+   - Stores files safely on disk under `LOCAL_STORAGE_DIR` (default `./data/uploads`) with path-traversal protection and max-size enforcement.
+   - Every asset explicitly records `storage_type: "local"` and is badged **Local Dev Storage** in the UI—never disguised as Amazon S3.
+
+2. **Amazon S3 Mode (`STORAGE_MODE=s3`)**
+   - Uses a private S3 bucket and `boto3` short-lived presigned URLs (`put_object` for browser-to-S3 uploads, `get_object` for playback).
+   - Verifies every upload with `head_object` before marking `upload_status: "uploaded"`.
+   - Never uses public buckets, public ACLs, or frontend AWS credentials.
+   - If `S3_BUCKET_NAME` or AWS credentials are missing, the backend returns a clear `503` configuration error instead of falling back silently.
+
+### AWS S3 Setup Checklist
+
+1. Create a **private** S3 bucket (keep *Block all public access* enabled).
+2. Configure **CORS** on the bucket so the browser can upload via presigned `PUT` URLs:
+   ```json
+   [
+     {
+       "AllowedHeaders": ["Content-Type"],
+       "AllowedMethods": ["GET", "PUT", "HEAD"],
+       "AllowedOrigins": ["http://localhost:5173"],
+       "ExposeHeaders": ["ETag"],
+       "MaxAgeSeconds": 3000
+     }
+   ]
+   ```
+3. Attach least-privilege IAM permissions (`s3:PutObject`, `s3:GetObject`, `s3:DeleteObject`, `s3:ListBucket` scoped to your bucket/prefix).
+4. Set in `backend/.env`:
+   ```env
+   STORAGE_MODE=s3
+   AWS_REGION=us-west-2
+   S3_BUCKET_NAME=your-private-bucket-name
+   S3_PREFIX=andaaz-se
+   S3_PRESIGN_EXPIRES_SEC=900
+   # Prefer AWS_PROFILE or IAM role; or set AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY locally
+   ```
+
+### Media API Endpoints
+
+| Method | Endpoint | Purpose |
+|--------|----------|---------|
+| `POST` | `/api/sessions/{session_id}/media/initiate` | Validate type/size & return upload target (S3 presigned PUT or local PUT) |
+| `PUT` | `/api/media/{media_id}/local-upload` | Direct byte upload endpoint (local mode only) |
+| `POST` | `/api/sessions/{session_id}/media/{media_id}/complete` | Verify stored object exists & size matches before marking `uploaded` |
+| `GET` | `/api/sessions/{session_id}/media` | List media assets for a session |
+| `GET` | `/api/media/{media_id}` | Retrieve media metadata |
+| `GET` | `/api/media/{media_id}/download-url` | Return private presigned S3 GET URL or local stream URL |
+| `GET` | `/api/media/{media_id}/local-content` | Stream stored local media (local mode only) |
+| `DELETE` | `/api/media/{media_id}` | Delete underlying object from storage and remove DB record |
+
+---
+
 ## Development Plan
 
 | Phase | Scope | Status |
 |-------|-------|--------|
 | 0. Foundation | Repo structure, FastAPI & React skeletons, env templates, DB setup, architecture docs | **Complete** |
-| 1. Data Model & Sessions | SQLAlchemy models (Session, MediaAsset, Transcript, Observation, Clarification, Recipe), CRUD APIs, Alembic | Planned |
-| 2. Media Upload & S3 | Real S3 upload service, browser audio/video recording + file upload UI, playback URLs | Planned |
+| 1. Data Model & Sessions | SQLAlchemy models, Alembic migrations, session CRUD APIs | **Complete** |
+| 2. Media Upload & S3 | Storage abstraction (local dev + real `boto3` S3 presigned URLs), upload & MediaRecorder UI, tests | **Complete** |
 | 3. Transcribe & Audio Notes | Amazon Transcribe integration for primary video/audio and supplementary audio notes, timestamped transcript UI | Planned |
 | 4. Visual Analysis Pipeline | Key-frame extraction, Gesture-to-Measurement Estimator, Cooking Readiness Detector via Amazon Bedrock | Planned |
 | 5. Strands Agents Orchestration | Multi-step Strands recipe agent combining transcript, visual cues, text & audio notes; confidence & gap validation | Planned |

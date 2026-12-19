@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -42,11 +43,20 @@ class Settings(BaseSettings):
     # Amazon Bedrock
     bedrock_model_id: str | None = None
 
-    # Media & frame extraction
+    # Media & storage configuration
+    # Explicit provider selection: "local" (dev/test) or "s3" (real Amazon S3).
+    # Never silently falls back from "s3" to "local".
+    storage_mode: Literal["local", "s3"] = "local"
+    local_storage_dir: str = "./data/uploads"
+    s3_presign_expires_sec: int = 900
     max_upload_size_mb: int = 250
     frame_sample_interval_sec: int = 3
     max_frames_per_video: int = 24
     temp_media_dir: str = "./tmp"
+
+    @property
+    def max_upload_size_bytes(self) -> int:
+        return self.max_upload_size_mb * 1024 * 1024
 
     @property
     def cors_origin_list(self) -> list[str]:
@@ -57,8 +67,9 @@ class Settings(BaseSettings):
         return self.database_url.startswith("sqlite")
 
     def ensure_local_dirs(self) -> None:
-        """Create local runtime directories for temp files and SQLite DB if needed."""
+        """Create local runtime directories for temp files, local uploads, and SQLite DB."""
         Path(self.temp_media_dir).mkdir(parents=True, exist_ok=True)
+        Path(self.local_storage_dir).mkdir(parents=True, exist_ok=True)
         if self.database_url.startswith("sqlite:///"):
             raw_path = self.database_url.removeprefix("sqlite:///")
             if raw_path and raw_path != ":memory:":

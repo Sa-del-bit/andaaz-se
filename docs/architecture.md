@@ -26,6 +26,27 @@ flowchart LR
 
 ---
 
+### Media Upload Workflow (Phase 2)
+
+```text
+Browser (Upload File or MediaRecorder Blob)
+  1. POST /api/sessions/{id}/media/initiate
+       → validates MIME (MP3/WAV/M4A/MP4/WebM) & MAX_UPLOAD_SIZE_MB
+       → creates MediaAsset (upload_status="pending", storage_type="local"|"s3")
+       → returns short-lived S3 presigned PUT URL OR local PUT endpoint
+  2. PUT <upload_url>  (with XHR progress events)
+       → S3 mode: browser uploads directly to private S3 bucket
+       → Local mode: browser uploads to /api/media/{media_id}/local-upload
+  3. POST /api/sessions/{id}/media/{media_id}/complete
+       → S3 mode: verifies via head_object (existence + size)
+       → Local mode: verifies file on disk (existence + size)
+       → marks upload_status="uploaded" only after verification succeeds
+```
+
+Playback uses `GET /api/media/{media_id}/download-url`, returning a short-lived private presigned `GET` URL in S3 mode or `/api/media/{media_id}/local-content` in local mode. Deletion removes the underlying object via the asset's recorded `storage_type` provider before deleting the DB row.
+
+---
+
 ## 2. End-to-End Processing Pipeline
 
 1. **Ingest**: User records or uploads a cooking video/audio file. FastAPI streams it to **Amazon S3** and records a `MediaAsset` row.
