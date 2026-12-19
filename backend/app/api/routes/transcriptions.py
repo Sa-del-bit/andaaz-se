@@ -51,7 +51,11 @@ def _ensure_session_exists(db: ORMSession, session_id: UUID) -> None:
         )
 
 
-def _get_job_or_404(db: ORMSession, job_id: UUID) -> TranscriptionJob:
+def _get_job_or_404(
+    db: ORMSession,
+    job_id: UUID,
+    session_id: UUID | None = None,
+) -> TranscriptionJob:
     try:
         job = tx_repo.get_transcription_job(db, str(job_id))
     except RepositoryError as exc:
@@ -59,7 +63,7 @@ def _get_job_or_404(db: ORMSession, job_id: UUID) -> TranscriptionJob:
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=str(exc),
         ) from exc
-    if job is None:
+    if job is None or (session_id is not None and job.session_id != str(session_id)):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Transcription job '{job_id}' not found",
@@ -263,20 +267,22 @@ def list_session_transcriptions(
 @router.get("/transcriptions/{job_id}", response_model=TranscriptionJobResponse)
 def get_transcription_job_status(
     job_id: UUID,
+    session_id: UUID | None = Query(default=None),
     db: ORMSession = Depends(get_db),
 ) -> TranscriptionJob:
     """Return stored transcription job metadata without creating a new AWS job."""
-    return _get_job_or_404(db, job_id)
+    return _get_job_or_404(db, job_id, session_id=session_id)
 
 
 @router.post("/transcriptions/{job_id}/refresh", response_model=TranscriptionJobResponse)
 def refresh_transcription_job(
     job_id: UUID,
+    session_id: UUID | None = Query(default=None),
     db: ORMSession = Depends(get_db),
     settings: Settings = Depends(get_settings),
 ) -> TranscriptionJob:
     """Poll Amazon Transcribe for status updates and persist segments when completed."""
-    job = _get_job_or_404(db, job_id)
+    job = _get_job_or_404(db, job_id, session_id=session_id)
     if job.status in {"completed", "failed"}:
         return job
 

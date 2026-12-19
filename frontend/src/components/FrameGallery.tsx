@@ -16,6 +16,11 @@ export function FrameGallery({ sessionId, frames, onSelectFrame }: FrameGalleryP
   const [activeModal, setActiveModal] = useState<VideoFrame | null>(null);
 
   useEffect(() => {
+    setActiveModal(null);
+    setUrls({});
+  }, [sessionId]);
+
+  useEffect(() => {
     let active = true;
     async function loadUrls() {
       if (frames.length === 0) {

@@ -310,7 +310,7 @@ export function VideoAnalysisPanel({
             {frames.length} {frames.length === 1 ? "frame" : "frames"}
           </span>
         </div>
-        <FrameGallery sessionId={sessionId} frames={frames} />
+        <FrameGallery key={sessionId} sessionId={sessionId} frames={frames} />
       </section>
 
       <section className="space-y-4 rounded-2xl border border-stone-200 bg-white p-6 shadow-xs">
@@ -322,7 +322,7 @@ export function VideoAnalysisPanel({
             {observations.length} {observations.length === 1 ? "item" : "items"}
           </span>
         </div>
-        <ObservationList sessionId={sessionId} observations={observations} />
+        <ObservationList key={sessionId} sessionId={sessionId} observations={observations} />
       </section>
     </div>
   );

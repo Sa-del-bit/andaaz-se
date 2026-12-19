@@ -875,3 +875,167 @@ def test_migration_0003_rejects_legacy_null_frame_id_observation(
     finally:
         monkeypatch.delenv("DATABASE_URL", raising=False)
         get_settings.cache_clear()
+
+
+def test_newer_frames_only_job_does_not_hide_full_analysis_observations(
+    tmp_path: Path,
+) -> None:
+    """Phase 6B regression: observations stay visible across APIs & recipe evidence loader."""
+    from datetime import datetime, timezone
+
+    from app.agents.tools import load_session_evidence_bundle
+    from app.models import Session as SessionModel
+
+    engine, SessionFactory, settings = _make_test_env(tmp_path)
+    db = SessionFactory()
+    try:
+        sess = SessionModel(title="Halwa Observations")
+        db.add(sess)
+        db.flush()
+        asset = _seed_video_asset(db, settings, tmp_path, session_id=sess.id)
+
+        full_job = VideoAnalysisJob(
+            session_id=sess.id,
+            media_asset_id=asset.id,
+            status="completed",
+            mode="full_analysis",
+            completed_at=datetime(2026, 2, 1, 10, 0, tzinfo=timezone.utc),
+        )
+        frames_only_job = VideoAnalysisJob(
+            session_id=sess.id,
+            media_asset_id=asset.id,
+            status="completed",
+            mode="frames_only",
+            completed_at=datetime(2026, 2, 2, 10, 0, tzinfo=timezone.utc),
+        )
+        db.add_all([full_job, frames_only_job])
+        db.flush()
+
+        # Newer full_analysis job with completed_at=NULL must NOT beat dated full_analysis job
+        null_full_job = VideoAnalysisJob(
+            session_id=sess.id,
+            media_asset_id=asset.id,
+            status="completed",
+            mode="full_analysis",
+            created_at=datetime(2026, 2, 3, 10, 0, tzinfo=timezone.utc),
+            completed_at=None,
+        )
+        db.add(null_full_job)
+        db.flush()
+
+        frame_full = VideoFrame(
+            session_id=sess.id,
+            media_asset_id=asset.id,
+            analysis_job_id=full_job.id,
+            frame_index=0,
+            timestamp=4.0,
+            timestamp_source="decoder_reported",
+            timestamp_is_estimated=False,
+            processing_status="completed",
+        )
+        frame_only = VideoFrame(
+            session_id=sess.id,
+            media_asset_id=asset.id,
+            analysis_job_id=frames_only_job.id,
+            frame_index=0,
+            timestamp=2.0,
+            timestamp_source="decoder_reported",
+            timestamp_is_estimated=False,
+            processing_status="completed",
+        )
+        frame_null = VideoFrame(
+            session_id=sess.id,
+            media_asset_id=asset.id,
+            analysis_job_id=null_full_job.id,
+            frame_index=0,
+            timestamp=8.0,
+            timestamp_source="decoder_reported",
+            timestamp_is_estimated=False,
+            processing_status="completed",
+        )
+        db.add_all([frame_full, frame_only, frame_null])
+        db.flush()
+
+        obs_full = VisualObservation(
+            session_id=sess.id,
+            frame_id=frame_full.id,
+            media_asset_id=asset.id,
+            analysis_job_id=full_job.id,
+            category="gesture_measurement",
+            observation_type="pouring_ghee",
+            description="Spoon pours ghee.",
+            confidence=0.8,
+            evidence_timestamp=4.0,
+            evidence_timestamp_source="decoder_reported",
+        )
+        obs_null = VisualObservation(
+            session_id=sess.id,
+            frame_id=frame_null.id,
+            media_asset_id=asset.id,
+            analysis_job_id=null_full_job.id,
+            category="thickening",
+            observation_type="should_not_win",
+            description="Should not beat dated completed job.",
+            confidence=0.5,
+            evidence_timestamp=8.0,
+            evidence_timestamp_source="decoder_reported",
+        )
+        obs_legacy = VisualObservation(
+            session_id=sess.id,
+            frame_id=frame_full.id,
+            media_asset_id=asset.id,
+            analysis_job_id=None,
+            category="color_texture",
+            observation_type="legacy_cue",
+            description="Legacy observation preserved.",
+            confidence=0.7,
+            evidence_timestamp=1.0,
+            evidence_timestamp_source="decoder_reported",
+        )
+        db.add_all([obs_full, obs_null, obs_legacy])
+        db.commit()
+
+        # Frame listing still selects the latest completed job (frames_only_job)
+        latest_frames = video_repo.list_frames_for_session(db, sess.id)
+        assert [f.id for f in latest_frames] == [frame_only.id]
+
+        # Observations & estimates preserve full_analysis + legacy NULL job consistently
+        app = create_app()
+
+        def override_get_db():
+            s = SessionFactory()
+            try:
+                yield s
+            finally:
+                s.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        app.dependency_overrides[get_settings] = lambda: settings
+        with (
+            patch("app.main.recover_stale_active_jobs", return_value=0),
+            patch("app.main.recover_stale_synthesis_jobs", return_value=0),
+            TestClient(app) as client,
+        ):
+            obs_api = client.get(f"/api/sessions/{sess.id}/observations")
+            assert obs_api.status_code == 200
+            assert {o["id"] for o in obs_api.json()} == {obs_full.id, obs_legacy.id}
+
+            est_api = client.get(f"/api/sessions/{sess.id}/estimates")
+            assert est_api.status_code == 200
+            assert [o["id"] for o in est_api.json()] == [obs_full.id]
+
+            sources_api = client.get(f"/api/sessions/{sess.id}/sources")
+            assert sources_api.status_code == 200
+            assert {o["id"] for o in sources_api.json()["visual_observations"]} == {
+                obs_full.id,
+                obs_legacy.id,
+            }
+
+        bundle = load_session_evidence_bundle(db, sess.id)
+        assert {o["source_id"] for o in bundle.visual_observations} == {
+            obs_full.id,
+            obs_legacy.id,
+        }
+    finally:
+        db.close()
+        engine.dispose()

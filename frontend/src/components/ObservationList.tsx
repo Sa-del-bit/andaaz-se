@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -28,6 +28,17 @@ export function ObservationList({ sessionId, observations }: ObservationListProp
   const [evidenceErrors, setEvidenceErrors] = useState<Record<string, string>>({});
   const [frameUrls, setFrameUrls] = useState<Record<string, string>>({});
   const [loadingId, setLoadingId] = useState<string | null>(null);
+  const activeSessionRef = useRef(sessionId);
+  activeSessionRef.current = sessionId;
+
+  useEffect(() => {
+    setFilter("all");
+    setExpandedId(null);
+    setEvidenceMap({});
+    setEvidenceErrors({});
+    setFrameUrls({});
+    setLoadingId(null);
+  }, [sessionId]);
 
   const filtered = observations.filter((obs) => {
     if (filter === "gesture_measurement") return obs.category === "gesture_measurement";
@@ -50,6 +61,7 @@ export function ObservationList({ sessionId, observations }: ObservationListProp
     setExpandedId(obs.id);
     if (evidenceMap[obs.id]) return;
 
+    const requestSessionId = sessionId;
     setLoadingId(obs.id);
     setEvidenceErrors((prev) => {
       const next = { ...prev };
@@ -57,7 +69,8 @@ export function ObservationList({ sessionId, observations }: ObservationListProp
       return next;
     });
     try {
-      const ev = await api.getObservationEvidence(obs.id, sessionId);
+      const ev = await api.getObservationEvidence(obs.id, requestSessionId);
+      if (activeSessionRef.current !== requestSessionId) return;
       setEvidenceMap((prev) => ({ ...prev, [obs.id]: ev }));
       const framesToLoad = ev.supporting_frames.length > 0
         ? ev.supporting_frames
@@ -67,13 +80,14 @@ export function ObservationList({ sessionId, observations }: ObservationListProp
       const entries = await Promise.all(
         framesToLoad.map(async (f) => {
           try {
-            const urlRes = await api.getFrameUrl(f.id, sessionId);
+            const urlRes = await api.getFrameUrl(f.id, requestSessionId);
             return [f.id, urlRes.url] as const;
           } catch {
             return [f.id, ""] as const;
           }
         })
       );
+      if (activeSessionRef.current !== requestSessionId) return;
       setFrameUrls((prev) => {
         const next = { ...prev };
         for (const [id, url] of entries) {
@@ -82,13 +96,16 @@ export function ObservationList({ sessionId, observations }: ObservationListProp
         return next;
       });
     } catch (err) {
+      if (activeSessionRef.current !== requestSessionId) return;
       setEvidenceErrors((prev) => ({
         ...prev,
         [obs.id]:
           err instanceof Error ? err.message : "Could not load supporting evidence for this item.",
       }));
     } finally {
-      setLoadingId(null);
+      if (activeSessionRef.current === requestSessionId) {
+        setLoadingId(null);
+      }
     }
   }
 

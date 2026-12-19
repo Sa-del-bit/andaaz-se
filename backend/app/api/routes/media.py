@@ -109,7 +109,7 @@ def initiate_media_upload(
 
     if payload.file_size > settings.max_upload_size_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=(
                 f"File size ({payload.file_size} bytes) exceeds maximum allowed limit "
                 f"of {settings.max_upload_size_mb} MB ({settings.max_upload_size_bytes} bytes)."
@@ -194,7 +194,7 @@ async def upload_local_media_bytes(
             ) from exc
         if declared_size > settings.max_upload_size_bytes:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail=f"Upload exceeds maximum allowed size of {settings.max_upload_size_mb} MB.",
             )
 
@@ -206,7 +206,7 @@ async def upload_local_media_bytes(
         )
     if len(body) > settings.max_upload_size_bytes:
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Upload exceeds maximum allowed size of {settings.max_upload_size_mb} MB.",
         )
 
@@ -285,7 +285,7 @@ def complete_media_upload(
         provider.delete_object(asset.s3_key)
         media_repo.update_media_upload_state(db, asset, upload_status="failed")
         raise HTTPException(
-            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=(
                 f"Uploaded object size ({verified.file_size} bytes) exceeds maximum allowed limit "
                 f"of {settings.max_upload_size_mb} MB and was removed."

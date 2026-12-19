@@ -90,7 +90,11 @@ def get_completed_job_for_media(db: ORMSession, media_asset_id: str) -> VideoAna
                 VideoAnalysisJob.media_asset_id == media_asset_id,
                 VideoAnalysisJob.status == "completed",
             )
-            .order_by(VideoAnalysisJob.completed_at.desc(), VideoAnalysisJob.created_at.desc())
+            .order_by(
+                VideoAnalysisJob.completed_at.desc().nullslast(),
+                VideoAnalysisJob.created_at.desc(),
+                VideoAnalysisJob.id.desc(),
+            )
         )
         return db.scalars(stmt).first()
     except SQLAlchemyError as exc:
@@ -155,14 +159,50 @@ def transition_job_status(
 
 
 def latest_completed_job_ids_for_session(db: ORMSession, session_id: str) -> list[str]:
-    """Return the latest completed analysis_job_id per media_asset_id in a session."""
+    """Return the latest completed analysis_job_id per media_asset_id in a session (for frames)."""
     stmt = (
         select(VideoAnalysisJob)
         .where(
             VideoAnalysisJob.session_id == session_id,
             VideoAnalysisJob.status == "completed",
         )
-        .order_by(VideoAnalysisJob.completed_at.desc(), VideoAnalysisJob.created_at.desc())
+        .order_by(
+            VideoAnalysisJob.completed_at.desc().nullslast(),
+            VideoAnalysisJob.created_at.desc(),
+            VideoAnalysisJob.id.desc(),
+        )
+    )
+    seen_media: set[str] = set()
+    job_ids: list[str] = []
+    for job in db.scalars(stmt).all():
+        if job.media_asset_id not in seen_media:
+            seen_media.add(job.media_asset_id)
+            job_ids.append(job.id)
+    return job_ids
+
+
+def latest_completed_full_analysis_job_ids_for_session(
+    db: ORMSession, session_id: str
+) -> list[str]:
+    """Return the latest completed ``full_analysis`` job_id per media_asset_id.
+
+    Prevents a newer completed ``frames_only`` job from masking visual observations
+    produced by an earlier completed ``full_analysis`` job. Matches Phase 5B's
+    ``load_session_evidence_bundle`` selection rules and uses ``.nullslast()`` for
+    SQLite/PostgreSQL parity.
+    """
+    stmt = (
+        select(VideoAnalysisJob)
+        .where(
+            VideoAnalysisJob.session_id == session_id,
+            VideoAnalysisJob.status == "completed",
+            VideoAnalysisJob.mode == "full_analysis",
+        )
+        .order_by(
+            VideoAnalysisJob.completed_at.desc().nullslast(),
+            VideoAnalysisJob.created_at.desc(),
+            VideoAnalysisJob.id.desc(),
+        )
     )
     seen_media: set[str] = set()
     job_ids: list[str] = []
@@ -226,10 +266,14 @@ def list_observations_for_session(
         if analysis_job_id:
             stmt = stmt.where(VisualObservation.analysis_job_id == analysis_job_id)
         elif latest_only:
-            job_ids = latest_completed_job_ids_for_session(db, session_id)
-            if not job_ids:
-                return []
-            stmt = stmt.where(VisualObservation.analysis_job_id.in_(job_ids))
+            job_ids = latest_completed_full_analysis_job_ids_for_session(db, session_id)
+            if job_ids:
+                stmt = stmt.where(
+                    VisualObservation.analysis_job_id.is_(None)
+                    | VisualObservation.analysis_job_id.in_(job_ids)
+                )
+            else:
+                stmt = stmt.where(VisualObservation.analysis_job_id.is_(None))
         if category:
             stmt = stmt.where(VisualObservation.category == category)
         if observation_type:

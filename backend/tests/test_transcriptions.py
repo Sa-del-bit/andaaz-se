@@ -482,3 +482,71 @@ def test_local_mode_refuses_fake_transcription_and_handles_missing_ids(
         assert client.get("/api/transcriptions/not-a-uuid").status_code == 422
 
     app.dependency_overrides.clear()
+
+
+def test_transcription_optional_session_ownership_checks(
+    db_session: ORMSession,
+    s3_settings: Settings,
+) -> None:
+    """Phase 6B regression: optional ?session_id= validation on GET and POST refresh."""
+    mock_tx = MagicMock()
+    mock_tx.start_transcription_job.return_value = {
+        "TranscriptionJob": {"TranscriptionJobStatus": "IN_PROGRESS"}
+    }
+    mock_tx.get_transcription_job.return_value = {
+        "TranscriptionJob": {"TranscriptionJobStatus": "IN_PROGRESS"}
+    }
+    mock_service = TranscribeService(
+        transcribe_client=mock_tx,
+        s3_client=MagicMock(),
+        output_bucket_name=s3_settings.s3_bucket_name,
+    )
+
+    app = create_app()
+    app.dependency_overrides[get_db] = lambda: db_session
+    app.dependency_overrides[get_settings] = lambda: s3_settings
+
+    with (
+        patch("app.api.routes.transcriptions.TranscribeService.from_settings", return_value=mock_service),
+        TestClient(app) as client,
+    ):
+        session_a, media_a = _create_session_and_media(client, db_session)
+        session_b = client.post("/api/sessions", json={"title": "Other Session"}).json()["id"]
+        missing_job = str(uuid4())
+
+        job = client.post(
+            f"/api/sessions/{session_a}/media/{media_a}/transcribe", json={}
+        ).json()
+        job_id = job["id"]
+
+        # Without optional session_id -> works as before
+        assert client.get(f"/api/transcriptions/{job_id}").status_code == 200
+        assert client.post(f"/api/transcriptions/{job_id}/refresh").status_code == 200
+
+        # Valid session_id -> 200
+        assert (
+            client.get(f"/api/transcriptions/{job_id}?session_id={session_a}").status_code == 200
+        )
+        assert (
+            client.post(f"/api/transcriptions/{job_id}/refresh?session_id={session_a}").status_code
+            == 200
+        )
+
+        # Mismatched session_id -> 404 (no info leakage & never polls AWS)
+        calls_before = mock_tx.get_transcription_job.call_count
+        mismatch_get = client.get(f"/api/transcriptions/{job_id}?session_id={session_b}")
+        assert mismatch_get.status_code == 404
+        mismatch_refresh = client.post(
+            f"/api/transcriptions/{job_id}/refresh?session_id={session_b}"
+        )
+        assert mismatch_refresh.status_code == 404
+        assert mock_tx.get_transcription_job.call_count == calls_before
+
+        # Nonexistent job -> 404
+        assert client.get(f"/api/transcriptions/{missing_job}").status_code == 404
+        assert (
+            client.post(f"/api/transcriptions/{missing_job}/refresh?session_id={session_a}").status_code
+            == 404
+        )
+
+    app.dependency_overrides.clear()

@@ -212,10 +212,12 @@ export const api = {
     return requestJson<TranscriptionJob[]>(`/sessions/${sessionId}/transcriptions${qs}`);
   },
 
-  refreshTranscriptionJob: (jobId: string) =>
-    requestJson<TranscriptionJob>(`/transcriptions/${jobId}/refresh`, {
+  refreshTranscriptionJob: (jobId: string, sessionId?: string) => {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    return requestJson<TranscriptionJob>(`/transcriptions/${jobId}/refresh${qs}`, {
       method: "POST",
-    }),
+    });
+  },
 
   listTranscriptSegments: (sessionId: string, source?: string) => {
     const qs = source ? `?source=${encodeURIComponent(source)}` : "";

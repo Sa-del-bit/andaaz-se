@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -52,6 +52,16 @@ export function TranscriptPanel({
   const [refreshingJobId, setRefreshingJobId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const activeSessionRef = useRef(sessionId);
+  activeSessionRef.current = sessionId;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const originalMedia = mediaAssets.filter(
     (m) => m.upload_status === "uploaded" && !audioNoteMediaIds.has(m.id)
@@ -68,31 +78,38 @@ export function TranscriptPanel({
   }
 
   async function handleStart(media: MediaAsset) {
+    const requestSessionId = sessionId;
     setError(null);
     setNotice(null);
     setStartingMediaId(media.id);
     try {
       const isAuto = selectedLang === "auto";
-      const job = await api.startTranscription(sessionId, media.id, {
+      const job = await api.startTranscription(requestSessionId, media.id, {
         source_type: "original_media",
         identify_language: isAuto,
         language_code: isAuto ? undefined : selectedLang,
       });
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setNotice(`Transcription job queued (${job.job_name}). Use Refresh Status to check progress.`);
       await onUpdated();
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not start transcription.");
     } finally {
-      setStartingMediaId(null);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setStartingMediaId(null);
+      }
     }
   }
 
   async function handleRefresh(job: TranscriptionJob) {
+    const requestSessionId = sessionId;
     setError(null);
     setNotice(null);
     setRefreshingJobId(job.id);
     try {
-      const updated = await api.refreshTranscriptionJob(job.id);
+      const updated = await api.refreshTranscriptionJob(job.id, requestSessionId);
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       if (updated.status === "completed") {
         setNotice("Transcription completed and verbatim timestamped segments are saved.");
       } else if (updated.status === "failed") {
@@ -102,9 +119,12 @@ export function TranscriptPanel({
       }
       await onUpdated();
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not refresh transcription status.");
     } finally {
-      setRefreshingJobId(null);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setRefreshingJobId(null);
+      }
     }
   }
 

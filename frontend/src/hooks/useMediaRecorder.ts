@@ -76,6 +76,7 @@ export function useMediaRecorder(mode: RecordingMode) {
   const streamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<number | null>(null);
+  const previewUrlRef = useRef<string | null>(null);
 
   const stopTimer = useCallback(() => {
     if (timerRef.current !== null) {
@@ -99,10 +100,12 @@ export function useMediaRecorder(mode: RecordingMode) {
     setLiveStream(null);
   }, []);
 
-  const revokePreview = useCallback((url: string | null) => {
-    if (url) {
-      URL.revokeObjectURL(url);
+  const replacePreviewUrl = useCallback((nextUrl: string | null) => {
+    if (previewUrlRef.current && previewUrlRef.current !== nextUrl) {
+      URL.revokeObjectURL(previewUrlRef.current);
     }
+    previewUrlRef.current = nextUrl;
+    setPreviewUrl(nextUrl);
   }, []);
 
   const reset = useCallback(() => {
@@ -115,16 +118,13 @@ export function useMediaRecorder(mode: RecordingMode) {
     recorderRef.current = null;
     releaseStream();
     chunksRef.current = [];
-    setPreviewUrl((prev) => {
-      revokePreview(prev);
-      return null;
-    });
+    replacePreviewUrl(null);
     setRecordedBlob(null);
     setMimeType("");
     setElapsedSec(0);
     setError(null);
     setStatus("idle");
-  }, [releaseStream, revokePreview, stopTimer]);
+  }, [releaseStream, replacePreviewUrl, stopTimer]);
 
   // Cleanup when switching modes or unmounting
   useEffect(() => {
@@ -132,10 +132,17 @@ export function useMediaRecorder(mode: RecordingMode) {
     return () => {
       stopTimer();
       if (recorderRef.current && recorderRef.current.state !== "inactive") {
+        recorderRef.current.ondataavailable = null;
+        recorderRef.current.onstop = null;
         recorderRef.current.stop();
       }
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = null;
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -156,10 +163,7 @@ export function useMediaRecorder(mode: RecordingMode) {
       return;
     }
 
-    setPreviewUrl((prev) => {
-      revokePreview(prev);
-      return null;
-    });
+    replacePreviewUrl(null);
     setRecordedBlob(null);
     setElapsedSec(0);
     chunksRef.current = [];
@@ -211,7 +215,7 @@ export function useMediaRecorder(mode: RecordingMode) {
         const url = URL.createObjectURL(blob);
         setMimeType(finalMime);
         setRecordedBlob(blob);
-        setPreviewUrl(url);
+        replacePreviewUrl(url);
         setStatus("stopped");
       };
 
@@ -224,7 +228,7 @@ export function useMediaRecorder(mode: RecordingMode) {
       setStatus("error");
       setError(mapMediaError(err, mode));
     }
-  }, [mode, releaseStream, revokePreview, startTimer, stopTimer]);
+  }, [mode, releaseStream, replacePreviewUrl, startTimer, stopTimer]);
 
   const pause = useCallback(() => {
     const recorder = recorderRef.current;

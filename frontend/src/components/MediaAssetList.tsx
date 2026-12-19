@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Cloud,
@@ -25,17 +25,29 @@ export function MediaAssetList({ assets, loading, onDeleted }: MediaAssetListPro
   const [previewingId, setPreviewingId] = useState<string | null>(null);
   const [preview, setPreview] = useState<MediaDownloadUrlResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   async function handlePreview(asset: MediaAsset) {
     setError(null);
     setPreviewingId(asset.id);
     try {
       const data = await api.getMediaDownloadUrl(asset.id);
+      if (!mountedRef.current) return;
       setPreview(data);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Could not load playback URL.");
     } finally {
-      setPreviewingId(null);
+      if (mountedRef.current) {
+        setPreviewingId(null);
+      }
     }
   }
 
@@ -44,14 +56,18 @@ export function MediaAssetList({ assets, loading, onDeleted }: MediaAssetListPro
     setDeletingId(asset.id);
     try {
       await api.deleteMedia(asset.id);
+      if (!mountedRef.current) return;
       if (preview?.media_id === asset.id) {
         setPreview(null);
       }
       onDeleted(asset.id);
     } catch (err) {
+      if (!mountedRef.current) return;
       setError(err instanceof Error ? err.message : "Could not delete media asset.");
     } finally {
-      setDeletingId(null);
+      if (mountedRef.current) {
+        setDeletingId(null);
+      }
     }
   }
 

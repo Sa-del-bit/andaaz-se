@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   ChefHat,
@@ -22,6 +22,7 @@ import { TranscriptPanel } from "./components/TranscriptPanel";
 import { VideoAnalysisPanel } from "./components/VideoAnalysisPanel";
 import { api } from "./services/api";
 import type {
+  ClarificationItem,
   ConfigReadinessResponse,
   CookingSession,
   HealthResponse,
@@ -44,9 +45,14 @@ export default function App() {
   const [mediaAssets, setMediaAssets] = useState<MediaAsset[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
   const [sources, setSources] = useState<SessionSourcesResponse | null>(null);
+  const [clarifications, setClarifications] = useState<ClarificationItem[]>([]);
 
   const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>("capture");
   const [captureTab, setCaptureTab] = useState<"upload" | "record">("upload");
+
+  const activeSessionIdRef = useRef<string | null>(null);
+  activeSessionIdRef.current = activeSessionId;
+  const sessionLoadSeqRef = useRef(0);
 
   const storageMode: StorageMode = config?.storage_mode === "s3" ? "s3" : "local";
 
@@ -55,6 +61,7 @@ export default function App() {
     try {
       const list = await api.listSessions();
       setSessions(list);
+      setBackendError(null);
       setActiveSessionId((prev) => {
         if (prev && list.some((s) => s.id === prev)) return prev;
         return list[0]?.id ?? null;
@@ -67,18 +74,39 @@ export default function App() {
   }, []);
 
   const loadSessionData = useCallback(async (sessionId: string) => {
+    const seq = ++sessionLoadSeqRef.current;
     setMediaLoading(true);
     try {
-      const [items, sourceData] = await Promise.all([
+      const [items, sourceData, clarificationItems] = await Promise.all([
         api.listSessionMedia(sessionId),
         api.getSessionSources(sessionId),
+        api.listClarifications(sessionId),
       ]);
+      if (
+        activeSessionIdRef.current !== sessionId ||
+        sessionLoadSeqRef.current !== seq
+      ) {
+        return;
+      }
       setMediaAssets(items);
       setSources(sourceData);
+      setClarifications(clarificationItems);
+      setBackendError(null);
     } catch (err) {
+      if (
+        activeSessionIdRef.current !== sessionId ||
+        sessionLoadSeqRef.current !== seq
+      ) {
+        return;
+      }
       setBackendError(err instanceof Error ? err.message : "Failed to load session data.");
     } finally {
-      setMediaLoading(false);
+      if (
+        activeSessionIdRef.current === sessionId &&
+        sessionLoadSeqRef.current === seq
+      ) {
+        setMediaLoading(false);
+      }
     }
   }, []);
 
@@ -111,9 +139,12 @@ export default function App() {
   }, [loadSessions]);
 
   useEffect(() => {
+    setMediaAssets([]);
+    setSources(null);
+    setClarifications([]);
     if (!activeSessionId) {
-      setMediaAssets([]);
-      setSources(null);
+      sessionLoadSeqRef.current += 1;
+      setMediaLoading(false);
       return;
     }
     void loadSessionData(activeSessionId);
@@ -131,6 +162,20 @@ export default function App() {
     const created = await api.createSession(title);
     setSessions((prev) => [created, ...prev]);
     setActiveSessionId(created.id);
+  }
+
+  async function handleDeleteSession(sessionId: string) {
+    await api.deleteSession(sessionId);
+    sessionLoadSeqRef.current += 1;
+    const remaining = await api.listSessions();
+    setSessions(remaining);
+    setBackendError(null);
+    setActiveSessionId((prev) => {
+      if (prev && prev !== sessionId && remaining.some((s) => s.id === prev)) {
+        return prev;
+      }
+      return remaining[0]?.id ?? null;
+    });
   }
 
   function handleMediaUploaded(asset: MediaAsset) {
@@ -154,6 +199,11 @@ export default function App() {
   }, [activeSessionId, loadSessionData]);
 
   const hasUsableSources = useMemo(() => {
+    if (
+      clarifications.some((c) => c.status === "confirmed" || c.status === "kept_approx")
+    ) {
+      return true;
+    }
     if (!sources) return false;
     return (
       sources.original_transcripts.length > 0 ||
@@ -162,7 +212,7 @@ export default function App() {
       sources.typed_notes.some((n) => (n.content ?? "").trim().length > 0) ||
       sources.audio_notes.some((n) => (n.content ?? "").trim().length > 0)
     );
-  }, [sources]);
+  }, [sources, clarifications]);
 
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
 
@@ -198,7 +248,7 @@ export default function App() {
               </span>
             )}
             <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
-              Phase 5: Recipe Synthesis
+              Phase 6: Demo Polish
             </span>
           </div>
         </div>
@@ -223,29 +273,48 @@ export default function App() {
         {health && config && (
           <section
             aria-label="Backend status"
-            className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-xs text-stone-600 shadow-xs"
+            className="space-y-1.5 rounded-2xl border border-stone-200 bg-white px-5 py-3 text-xs text-stone-600 shadow-xs"
           >
-            <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              API {health.status.toUpperCase()} ({health.database_backend})
-            </span>
-            <span>
-              AWS Region: <strong className="text-stone-800">{config.aws_region}</strong>
-            </span>
-            <span>
-              S3 Bucket:{" "}
-              <strong className="text-stone-800">
-                {config.s3_bucket_configured ? "Configured" : "Not set"}
-              </strong>
-            </span>
-            <span>
-              Transcribe:{" "}
-              <strong className="text-stone-800">
-                {config.transcribe_ready
-                  ? `Ready (${config.transcribe_language_code})`
-                  : "Unavailable (needs S3 & AWS creds)"}
-              </strong>
-            </span>
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <span className="inline-flex items-center gap-1.5 font-medium text-emerald-700">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                API {health.status.toUpperCase()} ({health.database_backend})
+              </span>
+              <span>
+                Region: <strong className="text-stone-800">{config.aws_region}</strong>
+              </span>
+              <span>
+                Transcribe:{" "}
+                <strong className={config.transcribe_ready ? "text-stone-800" : "text-amber-800"}>
+                  {config.transcribe_ready
+                    ? `Configured (${config.transcribe_language_code}, unverified live)`
+                    : "Unavailable"}
+                </strong>
+              </span>
+              <span>
+                Bedrock:{" "}
+                <strong className={config.bedrock_ready ? "text-stone-800" : "text-amber-800"}>
+                  {config.bedrock_ready
+                    ? "Configured (unverified live)"
+                    : config.bedrock_model_configured
+                      ? "Needs AWS creds"
+                      : "Unconfigured"}
+                </strong>
+              </span>
+              <span>
+                Strands SDK:{" "}
+                <strong className={config.strands_available ? "text-stone-800" : "text-red-700"}>
+                  {config.strands_available ? "Installed" : "Missing"}
+                </strong>
+              </span>
+            </div>
+            {(!config.transcribe_ready || !config.bedrock_ready || !config.strands_available) && (
+              <p className="text-[11px] text-stone-500">
+                Live transcription, visual analysis, and recipe synthesis require AWS configuration
+                in <code>backend/.env</code> (local capture, notes, frame extraction, and reviewing
+                existing recipes still work without AWS).
+              </p>
+            )}
           </section>
         )}
 
@@ -255,11 +324,12 @@ export default function App() {
           loading={sessionsLoading}
           onSelect={setActiveSessionId}
           onCreate={handleCreateSession}
+          onDelete={handleDeleteSession}
         />
 
         {activeSession ? (
           <>
-            <SourceProvenanceSummary sources={sources} />
+            <SourceProvenanceSummary sources={sources} clarifications={clarifications} />
 
             {/* Workspace section tabs */}
             <nav
@@ -409,6 +479,7 @@ export default function App() {
                     </span>
                   </div>
                   <MediaAssetList
+                    key={activeSession.id}
                     assets={mediaAssets}
                     loading={mediaLoading}
                     onDeleted={handleMediaDeleted}
@@ -419,6 +490,7 @@ export default function App() {
 
             {workspaceTab === "transcript" && (
               <TranscriptPanel
+                key={activeSession.id}
                 sessionId={activeSession.id}
                 config={config}
                 mediaAssets={mediaAssets}
@@ -431,6 +503,7 @@ export default function App() {
 
             {workspaceTab === "notes" && (
               <NotesPanel
+                key={activeSession.id}
                 sessionId={activeSession.id}
                 config={config}
                 typedNotes={sources?.typed_notes ?? []}
@@ -442,6 +515,7 @@ export default function App() {
 
             {workspaceTab === "video" && (
               <VideoAnalysisPanel
+                key={activeSession.id}
                 sessionId={activeSession.id}
                 config={config}
                 mediaAssets={mediaAssets}

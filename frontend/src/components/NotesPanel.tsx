@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   AlertCircle,
   CheckCircle2,
@@ -72,6 +72,16 @@ export function NotesPanel({
   const [deletingNoteId, setDeletingNoteId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  const activeSessionRef = useRef(sessionId);
+  activeSessionRef.current = sessionId;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const transcribeReady = Boolean(config?.transcribe_ready);
   const allNotes = [...typedNotes, ...audioNotes].sort((a, b) =>
@@ -95,40 +105,49 @@ export function NotesPanel({
       setError("Enter a note before saving.");
       return;
     }
+    const requestSessionId = sessionId;
     setError(null);
     setNotice(null);
     setSavingText(true);
     try {
-      await api.createTypedNote(sessionId, {
+      await api.createTypedNote(requestSessionId, {
         content: cleaned,
         note_type: noteType,
       });
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setNoteText("");
       setNotice("Typed note saved with source provenance 'user_typed'.");
       await onUpdated();
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not save typed note.");
     } finally {
-      setSavingText(false);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setSavingText(false);
+      }
     }
   }
 
   async function handleSaveAudioNote() {
     const file = recorder.buildFile();
     if (!file || savingAudio) return;
+    const requestSessionId = sessionId;
     setError(null);
     setNotice(null);
     setSavingAudio(true);
     setAudioProgress(0);
     try {
-      const uploaded = await api.uploadSessionMedia(sessionId, file, (pct) => {
-        setAudioProgress(pct);
+      const uploaded = await api.uploadSessionMedia(requestSessionId, file, (pct) => {
+        if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+          setAudioProgress(pct);
+        }
       });
-      await api.createAudioNote(sessionId, {
+      await api.createAudioNote(requestSessionId, {
         media_asset_id: uploaded.id,
         note_type: audioNoteType,
         start_transcription: transcribeReady && autoTranscribe,
       });
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       recorder.reset();
       setNotice(
         transcribeReady && autoTranscribe
@@ -137,51 +156,66 @@ export function NotesPanel({
       );
       await onUpdated();
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not save audio note.");
       await onUpdated();
     } finally {
-      setSavingAudio(false);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setSavingAudio(false);
+      }
     }
   }
 
   async function handlePlayAudioNote(note: UserNote) {
     if (!note.media_asset_id) return;
+    const requestSessionId = sessionId;
     setError(null);
     setPlayingNoteId(note.id);
     try {
       const dl = await api.getMediaDownloadUrl(note.media_asset_id);
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setPreview(dl);
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not load audio note playback URL.");
     } finally {
-      setPlayingNoteId(null);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setPlayingNoteId(null);
+      }
     }
   }
 
   async function handleTranscribeNote(note: UserNote) {
     if (!note.media_asset_id) return;
+    const requestSessionId = sessionId;
     setError(null);
     setNotice(null);
     setTranscribingNoteId(note.id);
     try {
-      await api.startTranscription(sessionId, note.media_asset_id, {
+      await api.startTranscription(requestSessionId, note.media_asset_id, {
         source_type: "audio_note",
       });
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setNotice("Audio note transcription job queued.");
       await onUpdated();
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not transcribe audio note.");
     } finally {
-      setTranscribingNoteId(null);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setTranscribingNoteId(null);
+      }
     }
   }
 
   async function handleRefreshJob(job: TranscriptionJob) {
+    const requestSessionId = sessionId;
     setError(null);
     setNotice(null);
     setRefreshingJobId(job.id);
     try {
-      const updated = await api.refreshTranscriptionJob(job.id);
+      const updated = await api.refreshTranscriptionJob(job.id, requestSessionId);
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       if (updated.status === "completed") {
         setNotice("Audio note transcript updated without modifying the original transcript.");
       } else if (updated.status === "failed") {
@@ -189,25 +223,33 @@ export function NotesPanel({
       }
       await onUpdated();
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not refresh transcription status.");
     } finally {
-      setRefreshingJobId(null);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setRefreshingJobId(null);
+      }
     }
   }
 
   async function handleDeleteNote(note: UserNote) {
+    const requestSessionId = sessionId;
     setError(null);
     setDeletingNoteId(note.id);
     try {
-      await api.deleteNote(sessionId, note.id);
+      await api.deleteNote(requestSessionId, note.id);
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       if (preview && note.media_asset_id && preview.media_id === note.media_asset_id) {
         setPreview(null);
       }
       await onUpdated();
     } catch (err) {
+      if (!mountedRef.current || activeSessionRef.current !== requestSessionId) return;
       setError(err instanceof Error ? err.message : "Could not delete note.");
     } finally {
-      setDeletingNoteId(null);
+      if (mountedRef.current && activeSessionRef.current === requestSessionId) {
+        setDeletingNoteId(null);
+      }
     }
   }
 
