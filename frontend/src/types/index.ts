@@ -18,6 +18,7 @@ export interface ConfigReadinessResponse {
   transcribe_ready: boolean;
   bedrock_model_configured: boolean;
   bedrock_ready: boolean;
+  strands_available: boolean;
   opencv_available: boolean;
   transcribe_language_code: string;
   transcribe_language_options: string[];
@@ -229,26 +230,151 @@ export interface ObservationEvidenceResponse {
   linked_transcript_segment: TranscriptSegment | null;
 }
 
+export type ClarificationStatus = "pending" | "confirmed" | "kept_approx" | "dismissed";
+export type ClarificationRespondStatus = "confirmed" | "kept_approx" | "dismissed";
+export type RecipeStatus = "draft" | "needs_clarification" | "finalized";
+export type RecipeSynthesisJobStatus = "queued" | "running" | "completed" | "failed";
+
+export type SourceRefType =
+  | "transcript_segment"
+  | "audio_note_transcript"
+  | "audio_note"
+  | "typed_note"
+  | "visual_observation"
+  | "clarification";
+
+export type EvidenceModality = "spoken" | "typed" | "visual" | "user_confirmed";
+export type QuantityPrecision = "exact" | "estimated" | "approximate" | "unknown";
+
+export interface RecipeSourceRef {
+  source_type: SourceRefType;
+  source_id: string;
+  modality: EvidenceModality;
+  label?: string | null;
+}
+
+export interface RecipeIngredient {
+  name: string;
+  quantity_text?: string | null;
+  numeric_value?: number | null;
+  estimated_min?: number | null;
+  estimated_max?: number | null;
+  unit?: string | null;
+  precision: QuantityPrecision;
+  is_uncertain: boolean;
+  confidence?: number | null;
+  conflict_note?: string | null;
+  source_refs?: RecipeSourceRef[];
+}
+
+export interface RecipeStep {
+  step_number: number;
+  instruction: string;
+  duration_text?: string | null;
+  temperature_text?: string | null;
+  timestamp_start?: number | null;
+  timestamp_is_estimated?: boolean | null;
+  is_uncertain?: boolean;
+  confidence?: number | null;
+  source_refs?: RecipeSourceRef[];
+}
+
+export interface RecipeCookingCue {
+  cue: string;
+  cue_type: "visual" | "sensory_spoken" | "texture_stage" | "other";
+  modality: EvidenceModality;
+  timestamp?: number | null;
+  timestamp_is_estimated?: boolean | null;
+  confidence?: number | null;
+  source_refs?: RecipeSourceRef[];
+}
+
+export interface RecipeUncertainty {
+  field_reference: string;
+  reason: string;
+  kind?: string;
+  conflicting_statements?: string[];
+  source_refs?: RecipeSourceRef[];
+}
+
+export interface RecipeSourceSummary {
+  original_transcript_count?: number;
+  audio_note_transcript_count?: number;
+  audio_note_count?: number;
+  typed_note_count?: number;
+  visual_observation_count?: number;
+  confirmed_clarification_count?: number;
+  kept_approx_clarification_count?: number;
+  pending_clarification_count?: number;
+  dismissed_clarification_count?: number;
+  has_estimated_timestamps?: boolean;
+  partial_sources_used?: boolean;
+}
+
+export interface RecipeSynthesisJob {
+  id: string;
+  session_id: string;
+  status: RecipeSynthesisJobStatus;
+  model_id: string | null;
+  input_snapshot_summary: RecipeSourceSummary | Record<string, unknown> | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+}
+
 export interface ClarificationItem {
   id: string;
   session_id: string;
+  synthesis_job_id?: string | null;
+  category?: string | null;
+  field_reference?: string | null;
+  evidence_refs?: RecipeSourceRef[] | Array<Record<string, unknown>> | null;
   question: string;
   suggested_value: string | null;
   user_response: string | null;
-  status: string;
+  status: ClarificationStatus | string;
   source: string;
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface RecipeVersionSummary {
+  id: string;
+  session_id: string;
+  synthesis_job_id: string | null;
+  title: string;
+  status: RecipeStatus;
+  version: number;
+  model_id: string | null;
+  servings_text: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface Recipe {
   id: string;
   session_id: string;
+  synthesis_job_id: string | null;
   title: string;
   description: string | null;
-  ingredients: Array<Record<string, unknown>>;
-  preparation_steps: Array<Record<string, unknown>>;
-  cooking_steps: Array<Record<string, unknown>>;
-  cooking_cues: Array<Record<string, unknown>>;
-  uncertainties: Array<Record<string, unknown>>;
+  servings_text: string | null;
+  servings_source_refs: RecipeSourceRef[] | null;
+  status: RecipeStatus;
+  version: number;
+  model_id: string | null;
+  source_summary: RecipeSourceSummary | null;
+  ingredients: RecipeIngredient[];
+  preparation_steps: RecipeStep[];
+  cooking_steps: RecipeStep[];
+  cooking_cues: RecipeCookingCue[];
+  uncertainties: RecipeUncertainty[];
   created_at: string;
   updated_at: string;
+}
+
+export interface RecipeFinalizeResponse {
+  recipe: Recipe;
+  session_status: string;
+  retained_approximation_count: number;
 }

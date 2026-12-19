@@ -18,9 +18,11 @@ from app.models import (
     VisualObservation,
     observation_evidence_frames,
 )
+from app.repositories import recipe_repository as recipe_repo
 from app.repositories import session_repository as repo
 from app.repositories import video_repository as video_repo
 from app.repositories.session_repository import RepositoryError
+from app.schemas.synthesis import ClarificationStatus
 from app.services.storage_base import StorageConfigurationError, StorageError
 from app.services.storage_factory import get_storage_provider_by_name
 
@@ -122,7 +124,7 @@ def delete_session(
     session = _get_session_or_404(db, session_id)
     sid = str(session_id)
 
-    # 1. Active-job guard (consistent with DELETE /api/media/{media_id})
+    # 1. Active-job guards (video analysis AND recipe synthesis)
     active_job = db.scalars(
         select(VideoAnalysisJob)
         .where(
@@ -137,6 +139,16 @@ def delete_session(
             detail=(
                 f"Cannot delete session '{session_id}' while video analysis job "
                 f"'{active_job.id}' is '{active_job.status}'."
+            ),
+        )
+
+    active_synthesis = recipe_repo.get_active_synthesis_job_for_session(db, sid)
+    if active_synthesis is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Cannot delete session '{session_id}' while recipe synthesis job "
+                f"'{active_synthesis.id}' is '{active_synthesis.status}'."
             ),
         )
 
@@ -298,11 +310,14 @@ def list_observations(
 @router.get("/{session_id}/clarifications", response_model=list[ClarificationItemResponse])
 def list_clarifications(
     session_id: UUID,
+    status_filter: ClarificationStatus | None = Query(default=None, alias="status"),
     db: ORMSession = Depends(get_db),
 ) -> list[ClarificationItemResponse]:
     _get_session_or_404(db, session_id)
     try:
-        return repo.list_clarifications(db, str(session_id))
+        return recipe_repo.list_clarifications_ordered(
+            db, str(session_id), status=status_filter
+        )
     except RepositoryError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,

@@ -1,4 +1,7 @@
 import type {
+  ClarificationItem,
+  ClarificationRespondStatus,
+  ClarificationStatus,
   ConfigReadinessResponse,
   CookingSession,
   FrameUrlResponse,
@@ -9,6 +12,10 @@ import type {
   MediaUploadTarget,
   NoteTypeCategory,
   ObservationEvidenceResponse,
+  Recipe,
+  RecipeFinalizeResponse,
+  RecipeSynthesisJob,
+  RecipeVersionSummary,
   SessionSourcesResponse,
   TranscriptSegment,
   TranscriptionJob,
@@ -29,6 +36,12 @@ async function parseErrorMessage(response: Response): Promise<string> {
     const body = (await response.json()) as { detail?: unknown };
     if (typeof body.detail === "string") {
       return body.detail;
+    }
+    if (body.detail && typeof body.detail === "object" && !Array.isArray(body.detail)) {
+      const obj = body.detail as { message?: unknown };
+      if (typeof obj.message === "string") {
+        return obj.message;
+      }
     }
     if (Array.isArray(body.detail) && body.detail.length > 0) {
       const first = body.detail[0] as { msg?: string };
@@ -301,4 +314,53 @@ export const api = {
       `/observations/${observationId}/evidence${qs}`
     );
   },
+
+  // --- Phase 5C: Recipe Synthesis, Versioning, Clarifications & Finalization ---
+
+  startRecipeSynthesis: (sessionId: string, payload?: { force_resynthesize?: boolean }) =>
+    requestJson<RecipeSynthesisJob>(`/sessions/${sessionId}/recipes/synthesize`, {
+      method: "POST",
+      body: JSON.stringify({ force_resynthesize: Boolean(payload?.force_resynthesize) }),
+    }),
+
+  listSynthesisJobs: (sessionId: string) =>
+    requestJson<RecipeSynthesisJob[]>(`/sessions/${sessionId}/synthesis-jobs`),
+
+  getSynthesisJob: (jobId: string, sessionId?: string) => {
+    const qs = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : "";
+    return requestJson<RecipeSynthesisJob>(`/synthesis-jobs/${jobId}${qs}`);
+  },
+
+  listRecipes: (sessionId: string) =>
+    requestJson<RecipeVersionSummary[]>(`/sessions/${sessionId}/recipes`),
+
+  getLatestRecipe: (sessionId: string) =>
+    requestJson<Recipe>(`/sessions/${sessionId}/recipes/latest`),
+
+  getRecipe: (sessionId: string, recipeId: string) =>
+    requestJson<Recipe>(`/sessions/${sessionId}/recipes/${recipeId}`),
+
+  listClarifications: (sessionId: string, status?: ClarificationStatus) => {
+    const qs = status ? `?status=${encodeURIComponent(status)}` : "";
+    return requestJson<ClarificationItem[]>(`/sessions/${sessionId}/clarifications${qs}`);
+  },
+
+  respondToClarification: (
+    sessionId: string,
+    clarificationId: string,
+    payload: { status: ClarificationRespondStatus; user_response?: string | null }
+  ) =>
+    requestJson<ClarificationItem>(
+      `/sessions/${sessionId}/clarifications/${clarificationId}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      }
+    ),
+
+  finalizeRecipe: (sessionId: string, recipeId: string) =>
+    requestJson<RecipeFinalizeResponse>(
+      `/sessions/${sessionId}/recipes/${recipeId}/finalize`,
+      { method: "POST" }
+    ),
 };

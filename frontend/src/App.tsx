@@ -15,6 +15,7 @@ import { MediaAssetList } from "./components/MediaAssetList";
 import { MediaRecorderPanel } from "./components/MediaRecorderPanel";
 import { MediaUploadZone } from "./components/MediaUploadZone";
 import { NotesPanel } from "./components/NotesPanel";
+import { RecipePanel } from "./components/RecipePanel";
 import { SessionSelector } from "./components/SessionSelector";
 import { SourceProvenanceSummary } from "./components/SourceProvenanceSummary";
 import { TranscriptPanel } from "./components/TranscriptPanel";
@@ -29,7 +30,7 @@ import type {
   StorageMode,
 } from "./types";
 
-type WorkspaceTab = "capture" | "transcript" | "notes" | "video";
+type WorkspaceTab = "capture" | "transcript" | "notes" | "video" | "recipe";
 
 export default function App() {
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -152,6 +153,17 @@ export default function App() {
     }
   }, [activeSessionId, loadSessionData]);
 
+  const hasUsableSources = useMemo(() => {
+    if (!sources) return false;
+    return (
+      sources.original_transcripts.length > 0 ||
+      sources.audio_note_transcripts.length > 0 ||
+      sources.visual_observations.length > 0 ||
+      sources.typed_notes.some((n) => (n.content ?? "").trim().length > 0) ||
+      sources.audio_notes.some((n) => (n.content ?? "").trim().length > 0)
+    );
+  }, [sources]);
+
   const activeSession = sessions.find((s) => s.id === activeSessionId) ?? null;
 
   return (
@@ -186,7 +198,7 @@ export default function App() {
               </span>
             )}
             <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-200">
-              Phase 4: Video Intelligence
+              Phase 5: Recipe Synthesis
             </span>
           </div>
         </div>
@@ -301,6 +313,18 @@ export default function App() {
               >
                 <Eye className="h-4 w-4" />
                 Video Analysis
+              </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceTab("recipe")}
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition ${
+                  workspaceTab === "recipe"
+                    ? "bg-amber-600 text-white"
+                    : "text-stone-600 hover:bg-stone-100 hover:text-stone-900"
+                }`}
+              >
+                <ChefHat className="h-4 w-4" />
+                Recipe
               </button>
             </nav>
 
@@ -422,6 +446,16 @@ export default function App() {
                 config={config}
                 mediaAssets={mediaAssets}
                 audioNoteMediaIds={audioNoteMediaIds}
+                onUpdated={refreshActiveSession}
+              />
+            )}
+
+            {workspaceTab === "recipe" && (
+              <RecipePanel
+                key={activeSession.id}
+                sessionId={activeSession.id}
+                config={config}
+                hasUsableSources={hasUsableSources}
                 onUpdated={refreshActiveSession}
               />
             )}

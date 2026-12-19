@@ -213,6 +213,8 @@ class RecipeResponse(BaseModel):
     synthesis_job_id: UUID | None = None
     title: str
     description: str | None
+    servings_text: str | None = None
+    servings_source_refs: list[dict[str, Any]] | None = None
     status: str = "draft"
     version: int = 1
     model_id: str | None = None

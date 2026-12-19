@@ -40,6 +40,8 @@ class Recipe(Base):
     )
     title: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    servings_text: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    servings_source_refs: Mapped[list[dict[str, Any]] | None] = mapped_column(JSON, nullable=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft", index=True)
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     model_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
